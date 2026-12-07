@@ -45,7 +45,9 @@ public class Wave3ArchitectureAndIntegrationTests
         var jwtOpts = Options.Create(new JwtOptions { SecretKey = "SuperSecretKeyForMigrationVerification32!" });
         using var identityCtx = new IdentityDbContext(identityOptions, jwtOpts);
 
-        Assert.NotEmpty(identityCtx.Database.GetMigrations());
+        var identityMigrations = identityCtx.Database.GetMigrations().ToList();
+        Assert.True(identityMigrations.Count >= 2);
+        Assert.Contains(identityMigrations, m => m.EndsWith("ReconcileLegacyIdentitySchema", StringComparison.Ordinal));
         Assert.False(identityCtx.Database.HasPendingModelChanges());
 
         var tournamentOptions = new DbContextOptionsBuilder<TournamentDbContext>()
@@ -55,7 +57,9 @@ public class Wave3ArchitectureAndIntegrationTests
             .Options;
         using var tournamentCtx = new TournamentDbContext(tournamentOptions);
 
-        Assert.NotEmpty(tournamentCtx.Database.GetMigrations());
+        var tournamentMigrations = tournamentCtx.Database.GetMigrations().ToList();
+        Assert.True(tournamentMigrations.Count >= 2);
+        Assert.Contains(tournamentMigrations, m => m.EndsWith("ReconcileLegacyTournamentsSchema", StringComparison.Ordinal));
         Assert.False(tournamentCtx.Database.HasPendingModelChanges());
     }
 
