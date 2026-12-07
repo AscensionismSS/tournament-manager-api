@@ -8,24 +8,30 @@ using Tournaments.Domain.Services;
 
 namespace Tournaments.Application.Features.Tournaments.AdvanceToPlayoffs;
 
-public class AdvanceToPlayoffsHandler : IRequestHandler<AdvanceToPlayoffsCommand, TournamentDto>
+public class AdvanceToPlayoffsHandler : IRequestHandler<AdvanceToPlayoffsCommand, TournamentStatusUpdatedDto>
 {
     private readonly ITournamentRepository _tournamentRepository;
     private readonly IMatchSeriesRepository _matchRepository;
     private readonly ITournamentRealtimeNotifier? _notifier;
+    private readonly ISystemSecuritySettingsRepository _securitySettingsRepository;
 
     public AdvanceToPlayoffsHandler(
         ITournamentRepository tournamentRepository,
         IMatchSeriesRepository matchRepository,
-        ITournamentRealtimeNotifier? notifier = null)
+        ITournamentRealtimeNotifier? notifier = null,
+        ISystemSecuritySettingsRepository? securitySettingsRepository = null)
     {
         _tournamentRepository = tournamentRepository;
         _matchRepository = matchRepository;
         _notifier = notifier;
+        _securitySettingsRepository = securitySettingsRepository ?? new DefaultSystemSecuritySettingsRepository();
     }
 
-    public async Task<TournamentDto> Handle(AdvanceToPlayoffsCommand request, CancellationToken cancellationToken)
+    public async Task<TournamentStatusUpdatedDto> Handle(AdvanceToPlayoffsCommand request, CancellationToken cancellationToken)
     {
+        var securitySettings = await _securitySettingsRepository.GetAsync(cancellationToken);
+        securitySettings.EnsureResultSubmissionAllowed();
+
         var tournament = await _tournamentRepository.GetByIdAsync(request.TournamentId, cancellationToken)
             ?? throw new DomainException($"Torneio '{request.TournamentId}' não encontrado.");
 
@@ -69,6 +75,6 @@ public class AdvanceToPlayoffsHandler : IRequestHandler<AdvanceToPlayoffsCommand
                 tournament.LastUpdatedAtUtc), cancellationToken);
         }
 
-        return TournamentMapper.ToDto(tournament);
+        return tournament.ToStatusUpdatedDto();
     }
 }

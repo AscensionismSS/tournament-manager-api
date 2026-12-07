@@ -14,19 +14,22 @@ public class RenameTeamHandler : IRequestHandler<RenameTeamCommand, DraftStateSn
     private readonly ITournamentRealtimeNotifier _notifier;
     private readonly IMatchSeriesRepository? _matchRepository;
     private readonly ISystemSecuritySettingsRepository _securitySettingsRepository;
+    private readonly IUnitOfWork? _unitOfWork;
 
     public RenameTeamHandler(
         IDraftSessionRepository draftRepository,
         ITournamentRepository tournamentRepository,
         ITournamentRealtimeNotifier notifier,
         IMatchSeriesRepository? matchRepository = null,
-        ISystemSecuritySettingsRepository? securitySettingsRepository = null)
+        ISystemSecuritySettingsRepository? securitySettingsRepository = null,
+        IUnitOfWork? unitOfWork = null)
     {
         _draftRepository = draftRepository;
         _tournamentRepository = tournamentRepository;
         _notifier = notifier;
         _matchRepository = matchRepository;
         _securitySettingsRepository = securitySettingsRepository ?? new DefaultSystemSecuritySettingsRepository();
+        _unitOfWork = unitOfWork;
     }
 
     public async Task<DraftStateSnapshotDto> Handle(RenameTeamCommand request, CancellationToken cancellationToken)
@@ -47,32 +50,44 @@ public class RenameTeamHandler : IRequestHandler<RenameTeamCommand, DraftStateSn
             }
         }
 
-        // Regras de negócio protegidas pelo Domínio:
-        // 1. Apenas administradores do torneio têm permissão para alterar o nome da equipe
-        // 2. Validação de concorrência por ExpectedVersion
-        session.RenameTeam(request.TeamId, request.NewName, request.ExpectedVersion, request.ActingUserId, request.IsAdmin);
-        await _draftRepository.UpdateAsync(session, cancellationToken);
-
-        // Se houver torneio vinculado e a equipe já tiver sido sincronizada, mantém consistência no Torneio
-        var updatedTeam = session.Teams.FirstOrDefault(t => t.Id == request.TeamId);
-        if (tournament != null && updatedTeam != null && tournament.Teams.Any(t => t.Id == request.TeamId))
+        async Task PersistRenameAsync(CancellationToken ct)
         {
-            tournament.RenameTeam(request.TeamId, updatedTeam.Name);
-            await _tournamentRepository.UpdateAsync(tournament, cancellationToken);
-        }
+            // Regras de negócio protegidas pelo Domínio:
+            // 1. Apenas administradores do torneio têm permissão para alterar o nome da equipe
+            // 2. Validação de concorrência por ExpectedVersion
+            session.RenameTeam(request.TeamId, request.NewName, request.ExpectedVersion, request.ActingUserId, request.IsAdmin);
+            await _draftRepository.UpdateAsync(session, ct);
 
-        // Sincroniza partidas já geradas na fase de grupos (se houver)
-        if (_matchRepository != null && updatedTeam != null)
-        {
-            var matches = await _matchRepository.GetByTournamentIdAsync(session.TournamentId, cancellationToken);
-            foreach (var match in matches)
+            // Se houver torneio vinculado e a equipe já tiver sido sincronizada, mantém consistência no Torneio
+            var updatedTeam = session.Teams.FirstOrDefault(t => t.Id == request.TeamId);
+            if (tournament != null && updatedTeam != null && tournament.Teams.Any(t => t.Id == request.TeamId))
             {
-                if (match.TeamAId == request.TeamId || match.TeamBId == request.TeamId)
+                tournament.RenameTeam(request.TeamId, updatedTeam.Name);
+                await _tournamentRepository.UpdateAsync(tournament, ct);
+            }
+
+            // Sincroniza partidas já geradas na fase de grupos (se houver)
+            if (_matchRepository != null && updatedTeam != null)
+            {
+                var matches = await _matchRepository.GetByTournamentIdAsync(session.TournamentId, ct);
+                foreach (var match in matches)
                 {
-                    match.UpdateTeamName(request.TeamId, updatedTeam.Name);
-                    await _matchRepository.UpdateAsync(match, cancellationToken);
+                    if (match.TeamAId == request.TeamId || match.TeamBId == request.TeamId)
+                    {
+                        match.UpdateTeamName(request.TeamId, updatedTeam.Name);
+                        await _matchRepository.UpdateAsync(match, ct);
+                    }
                 }
             }
+        }
+
+        if (_unitOfWork != null)
+        {
+            await _unitOfWork.ExecuteInTransactionAsync(PersistRenameAsync, cancellationToken);
+        }
+        else
+        {
+            await PersistRenameAsync(cancellationToken);
         }
 
         var snapshot = DraftSnapshotMapper.ToSnapshotDto(session);

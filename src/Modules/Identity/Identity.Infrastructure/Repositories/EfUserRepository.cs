@@ -1,7 +1,9 @@
+using BuildingBlocks.Domain;
 using Identity.Domain.Entities;
 using Identity.Domain.Repositories;
 using Identity.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Identity.Infrastructure.Repositories;
 
@@ -24,6 +26,12 @@ public class EfUserRepository : IUserRepository
         return await _context.Users.FirstOrDefaultAsync(u => u.Email == email.Trim().ToLowerInvariant(), ct);
     }
 
+    public async Task<User?> GetByDisplayNameAsync(string displayName, CancellationToken ct = default)
+    {
+        var normalized = displayName.Trim().ToLower();
+        return await _context.Users.FirstOrDefaultAsync(u => u.DisplayName.ToLower() == normalized, ct);
+    }
+
     public async Task<User?> GetByIdentifierAsync(string identifier, CancellationToken ct = default)
     {
         var normalized = identifier.Trim().ToLowerInvariant();
@@ -34,6 +42,35 @@ public class EfUserRepository : IUserRepository
     public async Task<User?> GetBySteamIdAsync(ulong steamId, CancellationToken ct = default)
     {
         return await _context.Users.FirstOrDefaultAsync(u => u.SteamId == steamId, ct);
+    }
+
+    public async Task<User?> GetByTwitchLoginAsync(string twitchLogin, CancellationToken ct = default)
+    {
+        var normalized = twitchLogin.Trim().ToLowerInvariant();
+        return await _context.Users.FirstOrDefaultAsync(u => u.TwitchLogin == normalized, ct);
+    }
+
+    public async Task<IReadOnlyList<User>> GetActiveStreamersAsync(CancellationToken ct = default)
+    {
+        return await _context.Users
+            .AsNoTracking()
+            .Where(u => u.IsActive && u.TwitchLogin != null && u.TwitchLogin != "" && u.ShowInTsurusLive)
+            .ToListAsync(ct);
+    }
+
+    public async Task TouchTwitchLastLiveAtAsync(IReadOnlyCollection<Guid> userIds, DateTime lastLiveAtUtc, CancellationToken ct = default)
+    {
+        if (userIds.Count == 0)
+        {
+            return;
+        }
+
+        var utcValue = DateTime.SpecifyKind(lastLiveAtUtc.ToUniversalTime(), DateTimeKind.Utc);
+        await _context.Users
+            .Where(u => userIds.Contains(u.Id))
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(u => u.TwitchLastLiveAtUtc, utcValue),
+                ct);
     }
 
     public async Task<bool> ExistsByEmailAsync(string email, CancellationToken ct = default)
@@ -61,7 +98,16 @@ public class EfUserRepository : IUserRepository
     public async Task UpdateAsync(User user, CancellationToken ct = default)
     {
         _context.Users.Update(user);
-        await _context.SaveChangesAsync(ct);
+        try
+        {
+            await _context.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException pgEx
+            && pgEx.SqlState == PostgresErrorCodes.UniqueViolation
+            && string.Equals(pgEx.ConstraintName, "IX_users_TwitchLogin", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DomainException("Este canal da Twitch já está vinculado a outro membro da plataforma.");
+        }
     }
 
     public async Task<IReadOnlyList<User>> GetAllAsync(CancellationToken ct = default)

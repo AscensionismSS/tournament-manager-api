@@ -47,7 +47,7 @@ public class UpdateSystemSecuritySettingsHandler : IRequestHandler<UpdateSystemS
         await _repository.UpdateAsync(settings, cancellationToken);
 
         var dto = settings.ToDto();
-        await _notifier.NotifySecuritySettingsChangedAsync(dto, cancellationToken);
+        await _notifier.NotifySecuritySettingsChangedAsync(settings.ToPublicDto(), cancellationToken);
 
         return dto;
     }

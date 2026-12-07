@@ -6,7 +6,7 @@ using MediatR;
 
 namespace Identity.Application.Features.Auth.UnlockSteam;
 
-public class UnlockSteamHandler : IRequestHandler<UnlockSteamCommand, Result<UserDto>>
+public class UnlockSteamHandler : IRequestHandler<UnlockSteamCommand, Result<SteamLinkStatusDto>>
 {
     private readonly IUserRepository _userRepository;
     private readonly ICurrentUserService _currentUserService;
@@ -25,23 +25,23 @@ public class UnlockSteamHandler : IRequestHandler<UnlockSteamCommand, Result<Use
         _rootOwnerService = rootOwnerService;
     }
 
-    public async Task<Result<UserDto>> Handle(UnlockSteamCommand request, CancellationToken cancellationToken)
+    public async Task<Result<SteamLinkStatusDto>> Handle(UnlockSteamCommand request, CancellationToken cancellationToken)
     {
         if (!_currentUserService.IsAuthenticated || !_currentUserService.IsSuperAdmin || !_currentUserService.UserId.HasValue)
         {
-            return Result.Failure<UserDto>("Apenas o SuperAdmin pode desbloquear contas Steam.");
+            return Result.Failure<SteamLinkStatusDto>("Apenas o SuperAdmin pode desbloquear contas Steam.");
         }
 
         var adminUser = await _userRepository.GetByIdAsync(_currentUserService.UserId.Value, cancellationToken);
         if (adminUser is null)
         {
-            return Result.Failure<UserDto>("Usuário administrador não encontrado.");
+            return Result.Failure<SteamLinkStatusDto>("Usuário administrador não encontrado.");
         }
 
         var targetUser = await _userRepository.GetByIdAsync(request.TargetUserId, cancellationToken);
         if (targetUser is null)
         {
-            return Result.Failure<UserDto>("Usuário alvo não encontrado.");
+            return Result.Failure<SteamLinkStatusDto>("Usuário alvo não encontrado.");
         }
 
         bool isTargetRootOwner = _rootOwnerService?.IsRootOwner(targetUser) == true;
@@ -52,20 +52,19 @@ public class UnlockSteamHandler : IRequestHandler<UnlockSteamCommand, Result<Use
         }
         catch (DomainException ex)
         {
-            return Result.Failure<UserDto>(ex.Message);
+            return Result.Failure<SteamLinkStatusDto>(ex.Message);
         }
 
         await _userRepository.UpdateAsync(targetUser, cancellationToken);
 
-        var dto = targetUser.ToDto(
-            isRootOwner: _rootOwnerService?.HasRootOwnerAuthority(targetUser) == true,
-            maskEmail: adminUser.Id != targetUser.Id);
-
         if (_userRealtimeNotifier is not null)
         {
-            await _userRealtimeNotifier.NotifySteamUnlockedAsync(targetUser.Id, dto, cancellationToken);
+            await _userRealtimeNotifier.NotifySteamUnlockedAsync(
+                targetUser.Id,
+                targetUser.ToSteamUnlockedEventDto(),
+                cancellationToken);
         }
 
-        return Result.Success(dto);
+        return Result.Success(targetUser.ToSteamLinkStatusDto());
     }
 }

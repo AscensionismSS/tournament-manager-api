@@ -70,7 +70,12 @@ builder.Services.AddControllers()
     {
         options.JsonSerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString;
     });
-builder.Services.AddSignalR();
+builder.Services.AddSignalR(options =>
+{
+    options.MaximumReceiveMessageSize = 32 * 1024; // 32 KB (proteção contra DoS por payload)
+    options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+});
+builder.Services.AddSingleton<SignalRUserConnectionRegistry>();
 builder.Services.AddSingleton<TournamentWebhookStreamService>();
 builder.Services.AddSingleton<IBannerImageValidator, BannerImageValidator>();
 builder.Services.AddScoped<ITournamentRealtimeNotifier, TournamentRealtimeNotifier>();
@@ -120,30 +125,30 @@ builder.Services.AddRateLimiter(options =>
             cancellationToken: cancellationToken);
     };
 
-    options.AddPolicy(ProductionSecurityValidator.RateLimitPolicyAuthStrict, httpContext =>
-        System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
+    static Func<HttpContext, System.Threading.RateLimiting.RateLimitPartition<string>> CreateIpFixedWindowPolicy(int permitLimit) =>
+        httpContext => System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: RateLimitClientIpResolver.ResolveClientIp(httpContext),
             factory: _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
             {
-                PermitLimit = 10,
+                PermitLimit = permitLimit,
                 Window = TimeSpan.FromMinutes(1),
                 QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst,
                 QueueLimit = 0,
                 AutoReplenishment = true
-            }));
+            });
 
-    options.AddPolicy(ProductionSecurityValidator.RateLimitPolicySteamPreview, httpContext =>
-        System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: RateLimitClientIpResolver.ResolveClientIp(httpContext),
-            factory: _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 20,
-                Window = TimeSpan.FromMinutes(1),
-                QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst,
-                QueueLimit = 0,
-                AutoReplenishment = true
-            }));
+    options.AddPolicy(ProductionSecurityValidator.RateLimitPolicyAuthStrict, CreateIpFixedWindowPolicy(10));
+    options.AddPolicy(ProductionSecurityValidator.RateLimitPolicySteamPreview, CreateIpFixedWindowPolicy(20));
+    options.AddPolicy(ProductionSecurityValidator.RateLimitPolicyUploadStrict, CreateIpFixedWindowPolicy(10));
 });
+
+// Normaliza URIs postgres:// / postgresql:// (ex: Neon/Render) para formato key=value do Npgsql antes do registro dos DbContexts
+var configuredConnectionString = builder.Configuration.GetConnectionString("TournamentsDatabase");
+var normalizedConnectionString = ProductionSecurityValidator.NormalizePostgresConnectionString(configuredConnectionString);
+if (!string.Equals(configuredConnectionString, normalizedConnectionString, StringComparison.Ordinal))
+{
+    builder.Configuration["ConnectionStrings:TournamentsDatabase"] = normalizedConnectionString;
+}
 
 // 5. Módulos do Sistema (Modular Monolith)
 builder.Services.AddTournamentsApplication();
@@ -157,6 +162,9 @@ var app = builder.Build();
 ProductionSecurityValidator.ValidateJwtSecret(
     app.Configuration["Jwt:SecretKey"],
     app.Environment.IsDevelopment());
+ProductionSecurityValidator.ValidateDatabaseConnectionString(
+    app.Configuration.GetConnectionString("TournamentsDatabase"),
+    app.Environment.IsDevelopment());
 
 // 5. Inicialização automática do banco de dados (habilitada por padrão em Dev e Produção, controlável via Database:InitializeOnStartup)
 var initializeDbOnStartup = app.Configuration.GetValue<bool>("Database:InitializeOnStartup", true);
@@ -169,103 +177,7 @@ if (initializeDbOnStartup)
 
     try
     {
-        dbContext.Database.EnsureCreated();
-
-        // No EF Core, com múltiplos DbContexts compartilhando o mesmo BD, EnsureCreated()
-        // não cria tabelas do segundo contexto se o banco já tiver tabelas do primeiro.
-        var identityCreator = identityDbContext.Database.GetService<Microsoft.EntityFrameworkCore.Storage.IDatabaseCreator>() as Microsoft.EntityFrameworkCore.Storage.RelationalDatabaseCreator;
-        if (identityCreator != null)
-        {
-            try { identityCreator.CreateTables(); } catch { /* tabelas já existem */ }
-        }
-
-        try
-        {
-            identityDbContext.Database.ExecuteSqlRaw("""
-                ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "IsActive" BOOLEAN NOT NULL DEFAULT TRUE;
-                ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "IsTournamentEligible" BOOLEAN NOT NULL DEFAULT TRUE;
-                ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "StatusReason" VARCHAR(500);
-                ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "PreferredLandingPage" VARCHAR(50) DEFAULT 'Player';
-
-                CREATE TABLE IF NOT EXISTS "invitations" (
-                    "Id" uuid NOT NULL,
-                    "Code" character varying(64) NOT NULL,
-                    "Email" character varying(256) NOT NULL,
-                    "TargetRole" character varying(50) NOT NULL,
-                    "CreatedByUserId" uuid NOT NULL,
-                    "CreatedAtUtc" timestamp with time zone NOT NULL,
-                    "ExpiresAtUtc" timestamp with time zone NOT NULL,
-                    "IsRevoked" boolean NOT NULL DEFAULT FALSE,
-                    "RevokedAtUtc" timestamp with time zone,
-                    CONSTRAINT "PK_invitations" PRIMARY KEY ("Id")
-                );
-                CREATE UNIQUE INDEX IF NOT EXISTS "IX_invitations_Code" ON "invitations" ("Code");
-                CREATE INDEX IF NOT EXISTS "IX_invitations_Email" ON "invitations" ("Email");
-
-                CREATE TABLE IF NOT EXISTS "AccountRecoveryTokens" (
-                    "Id" uuid NOT NULL,
-                    "UserId" uuid NOT NULL,
-                    "Email" character varying(256) NOT NULL,
-                    "Token" character varying(64) NOT NULL,
-                    "Type" integer NOT NULL,
-                    "CreatedAtUtc" timestamp with time zone NOT NULL,
-                    "ExpiresAtUtc" timestamp with time zone NOT NULL,
-                    "IsUsed" boolean NOT NULL,
-                    "UsedAtUtc" timestamp with time zone,
-                    CONSTRAINT "PK_AccountRecoveryTokens" PRIMARY KEY ("Id")
-                );
-                CREATE UNIQUE INDEX IF NOT EXISTS "IX_AccountRecoveryTokens_Token" ON "AccountRecoveryTokens" ("Token");
-            """);
-        }
-        catch (Exception ex)
-        {
-            app.Logger.LogWarning("Falha ao sincronizar esquema do IdentityDbContext: {Message}", ex.Message);
-        }
-
-        try
-        {
-            dbContext.Database.ExecuteSqlRaw("""
-                ALTER TABLE "Tournaments" ADD COLUMN IF NOT EXISTS "BannerUrl" VARCHAR(500);
-                ALTER TABLE "Tournaments" ADD COLUMN IF NOT EXISTS "IsResultSubmissionLocked" BOOLEAN NOT NULL DEFAULT FALSE;
-                ALTER TABLE "Tournaments" ADD COLUMN IF NOT EXISTS "ResultLockReason" VARCHAR(500);
-                ALTER TABLE "Tournaments" ADD COLUMN IF NOT EXISTS "ResultLockedAtUtc" timestamp with time zone;
-                ALTER TABLE "Tournaments" ADD COLUMN IF NOT EXISTS "ResultLockedBy" VARCHAR(150);
-                ALTER TABLE "MatchSeries" ADD COLUMN IF NOT EXISTS "Round" INTEGER NOT NULL DEFAULT 1;
-                ALTER TABLE "MatchGames" ADD COLUMN IF NOT EXISTS "FirstPickTeamId" uuid;
-                ALTER TABLE "MatchGames" ADD COLUMN IF NOT EXISTS "TeamABanHeroIds" jsonb DEFAULT '[]'::jsonb;
-                ALTER TABLE "MatchGames" ADD COLUMN IF NOT EXISTS "TeamBBanHeroIds" jsonb DEFAULT '[]'::jsonb;
-                ALTER TABLE "MatchGames" ADD COLUMN IF NOT EXISTS "TeamARoshanKills" INTEGER NOT NULL DEFAULT 0;
-                ALTER TABLE "MatchGames" ADD COLUMN IF NOT EXISTS "TeamBRoshanKills" INTEGER NOT NULL DEFAULT 0;
-                ALTER TABLE "MatchGames" ADD COLUMN IF NOT EXISTS "TeamAAegisStolen" INTEGER NOT NULL DEFAULT 0;
-                ALTER TABLE "MatchGames" ADD COLUMN IF NOT EXISTS "TeamBAegisStolen" INTEGER NOT NULL DEFAULT 0;
-                ALTER TABLE "DraftSessions" ADD COLUMN IF NOT EXISTS "PreviousState" VARCHAR(50);
-                UPDATE users SET "Role" = 'User' WHERE "Role" = 'Player';
-                UPDATE users SET "Roles" = REPLACE("Roles", 'OffLane', 'Offlane') WHERE "Roles" LIKE '%OffLane%';
-                UPDATE users SET "PreferredRole" = 'Offlane' WHERE "PreferredRole" = 'OffLane';
-                UPDATE users SET "Roles" = REPLACE("Roles", 'MidLane', 'Mid') WHERE "Roles" LIKE '%MidLane%';
-                UPDATE users SET "PreferredRole" = 'Mid' WHERE "PreferredRole" = 'MidLane';
-
-                CREATE TABLE IF NOT EXISTS "SystemSecuritySettings" (
-                    "Id" uuid NOT NULL,
-                    "LockResultSubmission" boolean NOT NULL DEFAULT FALSE,
-                    "LockTournamentRegistration" boolean NOT NULL DEFAULT FALSE,
-                    "LockTournamentCreation" boolean NOT NULL DEFAULT FALSE,
-                    "LockDraftPicks" boolean NOT NULL DEFAULT FALSE,
-                    "MaintenanceMode" boolean NOT NULL DEFAULT FALSE,
-                    "Message" character varying(1000),
-                    "UpdatedAtUtc" timestamp with time zone,
-                    "UpdatedBy" character varying(150),
-                    CONSTRAINT "PK_SystemSecuritySettings" PRIMARY KEY ("Id")
-                );
-                INSERT INTO "SystemSecuritySettings" ("Id", "LockResultSubmission", "LockTournamentRegistration", "LockTournamentCreation", "LockDraftPicks", "MaintenanceMode", "Message", "UpdatedAtUtc", "UpdatedBy")
-                VALUES ('00000000-0000-0000-0000-000000000001', FALSE, FALSE, FALSE, FALSE, FALSE, NULL, NOW(), 'System')
-                ON CONFLICT ("Id") DO NOTHING;
-            """);
-        }
-        catch (Exception ex)
-        {
-            app.Logger.LogWarning("Falha ao sincronizar colunas em Tournaments/MatchSeries: {Message}", ex.Message);
-        }
+        DatabaseMigrationBootstrapper.ApplyMigrationsAndSeedDefaults(dbContext, identityDbContext, app.Logger);
 
         var configuredAdminEmail = app.Configuration["AdminSeed:Email"];
         var adminEmail = string.IsNullOrWhiteSpace(configuredAdminEmail)
@@ -290,7 +202,7 @@ if (initializeDbOnStartup)
             );
             identityDbContext.Users.Add(defaultAdmin);
             identityDbContext.SaveChanges();
-            app.Logger.LogInformation("SuperAdmin padrão criado com sucesso: {Email}", adminEmail);
+            app.Logger.LogInformation("SuperAdmin padrão criado com sucesso: {Email}", Identity.Application.Common.Security.EmailMasker.Mask(adminEmail));
         }
         else
         {
@@ -300,7 +212,7 @@ if (initializeDbOnStartup)
             if (rootOwnerUser is not null && rootOwnerUser.EnsureRootOwnerIntegrity())
             {
                 identityDbContext.SaveChanges();
-                app.Logger.LogWarning("Integridade do proprietário raiz ({Email}) restaurada automaticamente para Ativo e SuperAdmin.", adminEmail);
+                app.Logger.LogWarning("Integridade do proprietário raiz ({Email}) restaurada automaticamente para Ativo e SuperAdmin.", Identity.Application.Common.Security.EmailMasker.Mask(adminEmail));
             }
         }
     }
@@ -315,6 +227,23 @@ if (initializeDbOnStartup)
 }
 
 // 6. Pipeline de Tratamento Global de Exceções, Headers de Segurança e Middlewares
+var forwardedHeadersOptions = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor
+                     | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto,
+    ForwardLimit = 2
+};
+forwardedHeadersOptions.KnownIPNetworks.Clear();
+forwardedHeadersOptions.KnownProxies.Clear();
+forwardedHeadersOptions.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("127.0.0.0/8"));
+forwardedHeadersOptions.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("10.0.0.0/8"));
+forwardedHeadersOptions.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("172.16.0.0/12"));
+forwardedHeadersOptions.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("192.168.0.0/16"));
+forwardedHeadersOptions.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("100.64.0.0/10"));
+forwardedHeadersOptions.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("::1/128"));
+forwardedHeadersOptions.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("fc00::/7"));
+app.UseForwardedHeaders(forwardedHeadersOptions);
+
 app.Use(async (context, next) =>
 {
     context.Response.OnStarting(static state =>
@@ -323,6 +252,16 @@ app.Use(async (context, next) =>
         httpContext.Response.Headers.TryAdd("X-Content-Type-Options", "nosniff");
         httpContext.Response.Headers.TryAdd("X-Frame-Options", "DENY");
         httpContext.Response.Headers.TryAdd("Referrer-Policy", "strict-origin-when-cross-origin");
+        httpContext.Response.Headers.TryAdd("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+        if (!httpContext.Request.Path.StartsWithSegments("/swagger", StringComparison.OrdinalIgnoreCase))
+        {
+            httpContext.Response.Headers.TryAdd("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+        }
+        if (httpContext.Request.Path.StartsWithSegments("/api/v1/auth", StringComparison.OrdinalIgnoreCase))
+        {
+            httpContext.Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
+            httpContext.Response.Headers["Pragma"] = "no-cache";
+        }
         return Task.CompletedTask;
     }, context);
 
@@ -336,6 +275,7 @@ app.UseStaticFiles();
 
 if (!app.Environment.IsDevelopment())
 {
+    app.UseHsts();
     app.UseHttpsRedirection();
 }
 

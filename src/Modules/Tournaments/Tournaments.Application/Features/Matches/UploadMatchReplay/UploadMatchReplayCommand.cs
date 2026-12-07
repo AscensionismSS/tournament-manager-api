@@ -1,4 +1,5 @@
 using MediatR;
+using Tournaments.Contracts.Matches;
 
 namespace Tournaments.Application.Features.Matches.UploadMatchReplay;
 
@@ -10,15 +11,3 @@ public record UploadMatchReplayCommand(
     int? GameNumber = null,
     bool IsAdmin = true
 ) : IRequest<UploadMatchReplayResult>;
-
-public record UploadMatchReplayResult(
-    long DotaMatchId,
-    Guid WinnerTeamId,
-    string WinnerTeamName,
-    int GameNumber,
-    long DurationSeconds,
-    int ScoreTeamA,
-    int ScoreTeamB,
-    string Status,
-    string Message
-);

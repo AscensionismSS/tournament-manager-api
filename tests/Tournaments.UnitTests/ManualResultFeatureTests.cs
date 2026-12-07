@@ -224,21 +224,21 @@ public class ManualResultFeatureTests
         Assert.Equal(MatchSeriesStatus.Completed, series.Status);
         Assert.Equal(teamA, series.WinnerTeamId);
 
-        // Atualiza Jogo 1 manualmente para vitória de Team B: Série volta para InProgress (1-1)
-        series.UpdateGame(1, teamB, 2100, 15, 30);
+        // Atualiza Jogo 2 (último mapa) manualmente para vitória de Team B: Série volta para InProgress (1-1)
+        series.UpdateGame(2, teamB, 2100, 15, 30);
         Assert.Equal(1, series.ScoreTeamA);
         Assert.Equal(1, series.ScoreTeamB);
         Assert.Equal(MatchSeriesStatus.InProgress, series.Status);
         Assert.Null(series.WinnerTeamId);
         Assert.Null(series.LoserTeamId);
 
-        // Atualiza Jogo 2 manualmente para vitória de Team B: Série conclui para Team B (0-2)
-        series.UpdateGameManual(2, teamB, 2200, 10, 35);
-        Assert.Equal(0, series.ScoreTeamA);
-        Assert.Equal(2, series.ScoreTeamB);
+        // Atualiza Jogo 2 manualmente para vitória de Team A: Série conclui para Team A (2-0)
+        series.UpdateGameManual(2, teamA, 2200, 35, 10);
+        Assert.Equal(2, series.ScoreTeamA);
+        Assert.Equal(0, series.ScoreTeamB);
         Assert.Equal(MatchSeriesStatus.Completed, series.Status);
-        Assert.Equal(teamB, series.WinnerTeamId);
-        Assert.Equal(teamA, series.LoserTeamId);
+        Assert.Equal(teamA, series.WinnerTeamId);
+        Assert.Equal(teamB, series.LoserTeamId);
     }
 
     [Fact]
@@ -535,7 +535,7 @@ public class ManualResultFeatureTests
             12345L
         );
         var recordResult = await controller.RecordManualResult(matchId, recordReq, CancellationToken.None);
-        var recordOk = Assert.IsType<OkObjectResult>(recordResult);
+        var recordOk = Assert.IsType<OkObjectResult>(recordResult.Result);
         Assert.NotNull(recordOk.Value);
 
         // 2. PUT /api/v1/matches/{id}/games/{gameNumber}
@@ -550,7 +550,7 @@ public class ManualResultFeatureTests
             54321L
         );
         var updateResult = await controller.UpdateGameResult(matchId, 1, updateReq, CancellationToken.None);
-        var updateOk = Assert.IsType<OkObjectResult>(updateResult);
+        var updateOk = Assert.IsType<OkObjectResult>(updateResult.Result);
         Assert.NotNull(updateOk.Value);
     }
 
@@ -684,6 +684,151 @@ public class ManualResultFeatureTests
         var exUpdate = await Assert.ThrowsAsync<DomainException>(() =>
             updateHandler.Handle(new UpdateGameResultCommand(series.Id, 1, outsider, 1800, 20, 10), CancellationToken.None));
         Assert.Equal("O time vencedor do mapa deve ser uma das equipes da série.", exUpdate.Message);
+    }
+
+    [Theory]
+    [InlineData(1L, 0, 0)]
+    [InlineData(35999L, 999, 999)]
+    [InlineData(1L, 999, 0)]
+    [InlineData(35999L, 0, 999)]
+    public void MatchGame_CreateManual_And_UpdateManual_AcceptBoundaryLimits(
+        long durationSeconds,
+        int teamAKills,
+        int teamBKills)
+    {
+        var winnerId = Guid.NewGuid();
+        var game = MatchGame.CreateManual(Guid.NewGuid(), 1, winnerId, durationSeconds, teamAKills, teamBKills);
+
+        Assert.Equal(durationSeconds, game.DurationSeconds);
+        Assert.Equal(teamAKills, game.TeamAKills);
+        Assert.Equal(teamBKills, game.TeamBKills);
+
+        game.UpdateManual(winnerId, durationSeconds, teamAKills, teamBKills);
+        Assert.Equal(durationSeconds, game.DurationSeconds);
+        Assert.Equal(teamAKills, game.TeamAKills);
+        Assert.Equal(teamBKills, game.TeamBKills);
+    }
+
+    [Theory]
+    [InlineData(0L, 10, 10, "A duração da partida deve ser maior que zero.")]
+    [InlineData(-5L, 10, 10, "A duração da partida deve ser maior que zero.")]
+    [InlineData(36000L, 10, 10, "A duração da partida não pode exceder 9:59:59 (35999 segundos).")]
+    [InlineData(1800L, -1, 10, "O número de abates da equipe A deve estar entre 0 e 999.")]
+    [InlineData(1800L, 1000, 10, "O número de abates da equipe A deve estar entre 0 e 999.")]
+    [InlineData(1800L, 10, -1, "O número de abates da equipe B deve estar entre 0 e 999.")]
+    [InlineData(1800L, 10, 1000, "O número de abates da equipe B deve estar entre 0 e 999.")]
+    public void MatchGame_CreateManual_And_UpdateManual_RejectOutOfLimits(
+        long durationSeconds,
+        int teamAKills,
+        int teamBKills,
+        string expectedMessage)
+    {
+        var winnerId = Guid.NewGuid();
+
+        var createEx = Assert.Throws<DomainException>(() =>
+            MatchGame.CreateManual(Guid.NewGuid(), 1, winnerId, durationSeconds, teamAKills, teamBKills));
+        Assert.Equal(expectedMessage, createEx.Message);
+
+        var validGame = MatchGame.CreateManual(Guid.NewGuid(), 1, winnerId, 1800, 10, 10);
+        var updateEx = Assert.Throws<DomainException>(() =>
+            validGame.UpdateManual(winnerId, durationSeconds, teamAKills, teamBKills));
+        Assert.Equal(expectedMessage, updateEx.Message);
+    }
+
+    [Theory]
+    [InlineData(36000L, 10, 10)]
+    [InlineData(1800L, 1000, 10)]
+    [InlineData(1800L, 10, 1000)]
+    public void MatchSeries_RecordGameManual_WhenMetricsOutOfLimits_DoesNotMutateStatusOrGames(
+        long durationSeconds,
+        int teamAKills,
+        int teamBKills)
+    {
+        var series = new MatchSeries(Guid.NewGuid(), "M1", SeriesFormat.Bo3);
+        var teamA = Guid.NewGuid();
+        var teamB = Guid.NewGuid();
+        series.AssignTeams(teamA, "Alpha", teamB, "Beta");
+
+        Assert.Throws<DomainException>(() =>
+            series.RecordGameManual(teamA, durationSeconds, teamAKills, teamBKills));
+
+        Assert.Equal(MatchSeriesStatus.ReadyToPlay, series.Status);
+        Assert.Empty(series.Games);
+    }
+
+    [Fact]
+    public void ManualValidators_EnforceStrictDurationAndKillLimits()
+    {
+        var recordValidator = new RecordManualResultValidator();
+        var updateValidator = new UpdateGameResultValidator();
+
+        // Limites válidos: 1s / 35999s, 0 / 999 abates
+        Assert.True(recordValidator.Validate(new RecordManualResultCommand(Guid.NewGuid(), Guid.NewGuid(), 1, 0, 0)).IsValid);
+        Assert.True(recordValidator.Validate(new RecordManualResultCommand(Guid.NewGuid(), Guid.NewGuid(), 35999, 999, 999)).IsValid);
+
+        Assert.True(updateValidator.Validate(new UpdateGameResultCommand(Guid.NewGuid(), 1, Guid.NewGuid(), 1, 0, 0)).IsValid);
+        Assert.True(updateValidator.Validate(new UpdateGameResultCommand(Guid.NewGuid(), 1, Guid.NewGuid(), 35999, 999, 999)).IsValid);
+
+        // Acima dos limites: 36000s e 1000 abates
+        var overRecord = recordValidator.Validate(new RecordManualResultCommand(Guid.NewGuid(), Guid.NewGuid(), 36000, 1000, 1000));
+        Assert.False(overRecord.IsValid);
+        Assert.Contains(overRecord.Errors, e => e.PropertyName == "DurationSeconds");
+        Assert.Contains(overRecord.Errors, e => e.PropertyName == "TeamAKills");
+        Assert.Contains(overRecord.Errors, e => e.PropertyName == "TeamBKills");
+
+        var overUpdate = updateValidator.Validate(new UpdateGameResultCommand(Guid.NewGuid(), 1, Guid.NewGuid(), 36000, 1000, 1000));
+        Assert.False(overUpdate.IsValid);
+        Assert.Contains(overUpdate.Errors, e => e.PropertyName == "DurationSeconds");
+        Assert.Contains(overUpdate.Errors, e => e.PropertyName == "TeamAKills");
+        Assert.Contains(overUpdate.Errors, e => e.PropertyName == "TeamBKills");
+    }
+
+    [Theory]
+    [InlineData(36000L, 20, 10)]
+    [InlineData(1800L, 1000, 10)]
+    public async Task Handlers_WhenEditMetricsOutOfLimits_DoNotUndoDownstreamProgression(
+        long invalidDuration,
+        int invalidTeamAKills,
+        int invalidTeamBKills)
+    {
+        var matchRepo = new InMemoryMatchSeriesRepository();
+        var tournamentRepo = new InMemoryTournamentRepository();
+        var progressionService = new BracketProgressionService(tournamentRepo, matchRepo);
+        var recordHandler = new RecordManualResultHandler(matchRepo, progressionService);
+        var updateHandler = new UpdateGameResultHandler(matchRepo, progressionService);
+
+        var tournament = new Tournament("Limits Guard Cup",
+            TournamentFormatConfig.Create(TournamentType.DirectPlayoffs, PlayoffFormat.SingleElimination, 4).Value!,
+            SeriesConfig.Create(SeriesFormat.Bo1, SeriesFormat.Bo1, SeriesFormat.Bo1).Value!);
+        await tournamentRepo.AddAsync(tournament);
+
+        var teamA = Guid.NewGuid();
+        var teamB = Guid.NewGuid();
+        var teamC = Guid.NewGuid();
+
+        var seriesSF1 = new MatchSeries(tournament.Id, "SF1", SeriesFormat.Bo1);
+        seriesSF1.AssignTeams(teamA, "Alpha", teamB, "Beta");
+        seriesSF1.RecordGameManual(teamA, 1800, 20, 10);
+        await matchRepo.AddAsync(seriesSF1);
+
+        var seriesGF = new MatchSeries(tournament.Id, "GF", SeriesFormat.Bo1);
+        seriesGF.AssignTeams(teamA, "Alpha", teamC, "Gamma");
+        seriesGF.RecordGameManual(teamA, 1500, 15, 5);
+        await matchRepo.AddAsync(seriesGF);
+
+        await Assert.ThrowsAsync<DomainException>(() =>
+            updateHandler.Handle(new UpdateGameResultCommand(seriesSF1.Id, 1, teamA, invalidDuration, invalidTeamAKills, invalidTeamBKills), CancellationToken.None));
+
+        await Assert.ThrowsAsync<DomainException>(() =>
+            recordHandler.Handle(new RecordManualResultCommand(seriesSF1.Id, teamA, invalidDuration, invalidTeamAKills, invalidTeamBKills, GameNumber: 1), CancellationToken.None));
+
+        var sf1 = await matchRepo.GetByIdAsync(seriesSF1.Id);
+        Assert.Equal(MatchSeriesStatus.Completed, sf1!.Status);
+        Assert.Equal(1800, sf1.Games.First().DurationSeconds);
+
+        var gf = await matchRepo.GetByIdAsync(seriesGF.Id);
+        Assert.Equal(teamA, gf!.TeamAId);
+        Assert.Single(gf.Games);
     }
 }
 

@@ -1,6 +1,7 @@
 using MediatR;
-using Tournaments.Contracts.Draft;
+using Tournaments.Application.Features.Draft;
 using Tournaments.Contracts.Tournaments;
+using Tournaments.Domain.Enums;
 using Tournaments.Domain.Repositories;
 
 namespace Tournaments.Application.Features.Tournaments.GetTournamentById;
@@ -24,37 +25,18 @@ public class GetTournamentByIdHandler : IRequestHandler<GetTournamentByIdQuery, 
         if (tournament == null) return null;
 
         int? playerCount = null;
-        IReadOnlyList<DraftPlayerDto>? playerPool = null;
+        IReadOnlyList<TournamentRegisteredPlayerDto>? playerPool = null;
 
         if (tournament.DraftSessionId.HasValue && _draftRepository != null)
         {
             var session = await _draftRepository.GetByIdAsync(tournament.DraftSessionId.Value, cancellationToken);
             if (session != null)
             {
-                playerCount = session.PlayerPool.Count;
-                playerPool = session.PlayerPool.Select(p =>
+                playerCount = session.TotalParticipantsCount;
+                if (tournament.Status is TournamentStatus.RegistrationOpen or TournamentStatus.Drafting)
                 {
-                    string? friendId = null;
-                    string? steamUrl = null;
-                    if (ulong.TryParse(p.ExternalUserId, out var steam64) && steam64 > 76561197960265728UL)
-                    {
-                        friendId = ((uint)(steam64 - 76561197960265728UL)).ToString();
-                        steamUrl = $"https://steamcommunity.com/profiles/{steam64}";
-                    }
-
-                    return new DraftPlayerDto(
-                        p.Id,
-                        p.Name,
-                        p.ExternalUserId,
-                        p.Roles,
-                        p.PreferredRole,
-                        p.RankTier,
-                        null,
-                        p.AvatarUrl,
-                        friendId,
-                        steamUrl
-                    );
-                }).ToList();
+                    playerPool = session.PlayerPool.Select(p => p.ToRegisteredPlayerDto()).ToList();
+                }
             }
         }
 

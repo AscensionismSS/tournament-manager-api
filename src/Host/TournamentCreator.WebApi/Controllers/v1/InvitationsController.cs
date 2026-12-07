@@ -80,7 +80,7 @@ public class InvitationsController : ControllerBase
     [HttpDelete("{id:guid}")]
     [HttpDelete("{id:guid}/revoke")]
     [HttpPost("{id:guid}/revoke")]
-    public async Task<ActionResult<InvitationDto>> RevokeInvitation(Guid id, CancellationToken ct)
+    public async Task<ActionResult<InvitationRevokedDto>> RevokeInvitation(Guid id, CancellationToken ct)
     {
         var result = await _sender.Send(new Identity.Application.Features.Invitations.RevokeInvitation.RevokeInvitationCommand(id), ct);
         return result.ToActionResult("Falha ao Desativar Convite");

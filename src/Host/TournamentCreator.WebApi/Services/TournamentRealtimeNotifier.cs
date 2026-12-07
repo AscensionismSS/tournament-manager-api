@@ -8,12 +8,12 @@ namespace TournamentCreator.WebApi.Services;
 
 public class TournamentRealtimeNotifier : ITournamentRealtimeNotifier
 {
-    private readonly IHubContext<TournamentDraftHub> _hubContext;
+    private readonly IHubContext<TournamentDraftHub, ITournamentDraftClient> _hubContext;
     private readonly TournamentWebhookStreamService _webhookStream;
     private readonly ILogger<TournamentRealtimeNotifier> _logger;
 
     public TournamentRealtimeNotifier(
-        IHubContext<TournamentDraftHub> hubContext,
+        IHubContext<TournamentDraftHub, ITournamentDraftClient> hubContext,
         TournamentWebhookStreamService webhookStream,
         ILogger<TournamentRealtimeNotifier> logger)
     {
@@ -26,42 +26,29 @@ public class TournamentRealtimeNotifier : ITournamentRealtimeNotifier
     {
         string group = TournamentDraftHub.GetGroupName(tournamentId);
         _logger.LogInformation("Enviando snapshot de estado do draft v{Version} para o grupo {Group}", snapshot.DraftVersion, group);
-        await _hubContext.Clients.Group(group).SendAsync("ReceiveDraftStateSnapshot", snapshot, cancellationToken: ct);
-    }
-
-    public async Task NotifyPlayerPickedAsync(Guid tournamentId, PlayerPickedEventDto evt, CancellationToken ct = default)
-    {
-        string group = TournamentDraftHub.GetGroupName(tournamentId);
-        _logger.LogInformation("Notificando pick do jogador {PlayerName} para time {TeamName} no grupo {Group}", evt.Player.Name, evt.TeamName, group);
-        await _hubContext.Clients.Group(group).SendAsync("ReceivePlayerPicked", evt, cancellationToken: ct);
+        await _hubContext.Clients.Group(group).ReceiveDraftStateSnapshot(snapshot);
     }
 
     public async Task NotifySubstitutionStartedAsync(Guid tournamentId, SubstitutionStartedEventDto evt, CancellationToken ct = default)
     {
         string group = TournamentDraftHub.GetGroupName(tournamentId);
-        await _hubContext.Clients.Group(group).SendAsync("ReceiveSubstitutionStarted", evt, cancellationToken: ct);
-    }
-
-    public async Task NotifySubstitutionConfirmedAsync(Guid tournamentId, SubstitutionConfirmedEventDto evt, CancellationToken ct = default)
-    {
-        string group = TournamentDraftHub.GetGroupName(tournamentId);
-        await _hubContext.Clients.Group(group).SendAsync("ReceiveSubstitutionConfirmed", evt, cancellationToken: ct);
+        await _hubContext.Clients.Group(group).ReceiveSubstitutionStarted(evt);
     }
 
     public async Task NotifySubstitutionCanceledAsync(Guid tournamentId, SubstitutionCanceledEventDto evt, CancellationToken ct = default)
     {
         string group = TournamentDraftHub.GetGroupName(tournamentId);
-        await _hubContext.Clients.Group(group).SendAsync("ReceiveSubstitutionCanceled", evt, cancellationToken: ct);
+        await _hubContext.Clients.Group(group).ReceiveSubstitutionCanceled(evt);
     }
 
     public async Task NotifyDraftCompletedAsync(Guid tournamentId, DraftCompletedEventDto evt, CancellationToken ct = default)
     {
         string group = TournamentDraftHub.GetGroupName(tournamentId);
-        await _hubContext.Clients.Group(group).SendAsync("ReceiveDraftCompleted", evt, cancellationToken: ct);
+        await _hubContext.Clients.Group(group).ReceiveDraftCompleted(evt);
 
         _webhookStream.Publish(new TournamentWebhookEventDto(
             tournamentId,
-            string.Empty,
+            evt.TournamentName ?? string.Empty,
             "DraftCompleted",
             "O Draft de jogadores foi concluído e as equipes estão prontas!",
             evt.NewDraftVersion,
@@ -72,17 +59,14 @@ public class TournamentRealtimeNotifier : ITournamentRealtimeNotifier
             DateTime.UtcNow));
     }
 
-    public async Task NotifyTournamentWebhookAsync(TournamentWebhookEventDto evt, CancellationToken ct = default)
+    public Task NotifyTournamentWebhookAsync(TournamentWebhookEventDto evt, CancellationToken ct = default)
     {
-        // 1. Dispara no Stream HTTP SSE (estilo Webhook Push leve sem WebSocket)
+        // Dispara no Stream HTTP SSE (estilo Webhook Push leve sem WebSocket)
         _webhookStream.Publish(evt);
-
-        // 2. Dispara também um ping minúsculo para quem já estiver conectado no grupo SignalR
-        string group = TournamentDraftHub.GetGroupName(evt.TournamentId);
-        await _hubContext.Clients.Group(group).SendAsync("ReceiveTournamentWebhook", evt, cancellationToken: ct);
+        return Task.CompletedTask;
     }
 
-    public async Task NotifySecuritySettingsChangedAsync(Tournaments.Contracts.Security.SystemSecuritySettingsDto settings, CancellationToken ct = default)
+    public async Task NotifySecuritySettingsChangedAsync(Tournaments.Contracts.Security.PublicSecurityStatusDto settings, CancellationToken ct = default)
     {
         _logger.LogInformation("Notificando alteração global de configurações de segurança (Manutenção: {Maintenance})", settings.MaintenanceMode);
 
@@ -98,7 +82,6 @@ public class TournamentRealtimeNotifier : ITournamentRealtimeNotifier
             null,
             DateTime.UtcNow));
 
-        var publicSettings = settings with { UpdatedBy = null, UpdatedAtUtc = null };
-        await _hubContext.Clients.All.SendAsync("ReceiveSecuritySettingsChanged", publicSettings, cancellationToken: ct);
+        await _hubContext.Clients.All.ReceiveSecuritySettingsChanged(settings);
     }
 }

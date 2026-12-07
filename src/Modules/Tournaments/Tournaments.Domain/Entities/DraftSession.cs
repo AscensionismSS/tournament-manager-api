@@ -4,7 +4,7 @@ using Tournaments.Domain.Services;
 
 namespace Tournaments.Domain.Entities;
 
-public class DraftSession : AggregateRoot<Guid>
+public partial class DraftSession : AggregateRoot<Guid>
 {
     private readonly List<DraftPlayer> _playerPool = [];
     private readonly List<DraftTeam> _teams = [];
@@ -22,6 +22,7 @@ public class DraftSession : AggregateRoot<Guid>
 
     public IReadOnlyCollection<DraftPlayer> PlayerPool => _playerPool.AsReadOnly();
     public IReadOnlyCollection<DraftTeam> Teams => _teams.AsReadOnly();
+    public int TotalParticipantsCount => _playerPool.Count + _teams.Sum(t => t.Starters.Count + t.Reserves.Count);
 
     protected DraftSession() { }
 
@@ -121,6 +122,8 @@ public class DraftSession : AggregateRoot<Guid>
         if (_teams.Any(t => !t.CaptainId.HasValue))
             throw new DomainException($"Todas as {TargetTeamCount} equipes precisam ter um capitão atribuído antes de avançar.");
 
+        EnsureMinimumPlayersForSnakeDraft();
+
         State = DraftState.CaptainOrderSelection;
         DraftVersion++;
     }
@@ -145,7 +148,7 @@ public class DraftSession : AggregateRoot<Guid>
                 && string.Equals(player.ExternalUserId.Trim(), actingUserId.Trim(), StringComparison.OrdinalIgnoreCase));
 
         if (!isAdmin && !isSelf)
-            throw new DomainException("Você não possui permissão para remover este jogador.");
+            throw new ForbiddenDomainException("Você não possui permissão para remover este jogador.");
 
         _playerPool.Remove(player);
         DraftVersion++;
@@ -175,10 +178,24 @@ public class DraftSession : AggregateRoot<Guid>
         if (State != DraftState.CaptainOrderSelection && (State != DraftState.SelectingCaptains || _teams.Any(t => !t.CaptainId.HasValue)))
             throw new DomainException("O draft não está na fase de definição de ordem de turnos.");
 
+        EnsureMinimumPlayersForSnakeDraft();
+
         SnakeDraftCalculator.ApplyPickOrder(_teams, orderType, manualOrderIds);
 
         State = DraftState.DraftingStarters;
         DraftVersion++;
+    }
+
+    private void EnsureMinimumPlayersForSnakeDraft()
+    {
+        int requiredInPool = TargetTeamCount * 4;
+        if (_playerPool.Count < requiredInPool)
+        {
+            int minimumTotal = TargetTeamCount * 5;
+            int currentTotal = TotalParticipantsCount;
+            throw new DomainException(
+                $"Jogadores insuficientes para iniciar o Snake Draft. São necessários no mínimo {minimumTotal} jogadores ({TargetTeamCount} capitães + {requiredInPool} na pool). Disponíveis na pool: {_playerPool.Count} (total: {currentTotal}).");
+        }
     }
 
     public void PickStarterPlayer(Guid playerId, int expectedVersion)
@@ -204,137 +221,6 @@ public class DraftSession : AggregateRoot<Guid>
         DraftVersion++;
     }
 
-    public void AdvanceToSubstitutes(int expectedVersion)
-    {
-        ValidateVersion(expectedVersion);
-
-        int totalStarterPicks = SnakeDraftTurnCalculator.GetTotalStarterPicks(TargetTeamCount);
-        if (CurrentPickIndex < totalStarterPicks)
-            throw new DomainException($"Todos os {totalStarterPicks} picks de titulares precisam ser concluídos antes de avançar para a fase de reservas.");
-
-        if (State != DraftState.DraftingStarters)
-            throw new DomainException("O draft não está na fase de escolha de titulares.");
-
-        State = DraftState.DraftingSubstitutes;
-        DraftVersion++;
-    }
-
-    public void StartSubstitution(Guid playerId, Guid teamId, int expectedVersion)
-    {
-        if (State != DraftState.Completed)
-        {
-            ValidateVersion(expectedVersion);
-        }
-
-        if (State != DraftState.DraftingStarters && State != DraftState.DraftingSubstitutes && State != DraftState.Completed)
-            throw new DomainException("Substituição só pode ser acionada durante o Snake Draft ou com o torneio em andamento.");
-
-        var team = _teams.FirstOrDefault(t => t.Id == teamId)
-            ?? throw new DomainException("Equipe não encontrada.");
-
-        if (!team.Starters.Any(p => p.Id == playerId))
-            throw new DomainException("O jogador não pertence aos titulares desta equipe.");
-
-        PreviousState = State;
-        State = DraftState.Substituting;
-
-        SubstitutingPlayerId = playerId;
-        SubstitutingTeamId = teamId;
-        DraftVersion++;
-    }
-
-    public void ConfirmSubstitution(Guid newPlayerId, int expectedVersion)
-    {
-        if (PreviousState != DraftState.Completed)
-        {
-            ValidateVersion(expectedVersion);
-        }
-
-        if (State != DraftState.Substituting || !SubstitutingPlayerId.HasValue || !SubstitutingTeamId.HasValue)
-            throw new DomainException("Nenhuma substituição ativa no momento.");
-
-        var newPlayer = _playerPool.FirstOrDefault(p => p.Id == newPlayerId)
-            ?? throw new DomainException("Novo jogador não disponível na pool.");
-
-        var team = _teams.First(t => t.Id == SubstitutingTeamId.Value);
-        var oldPlayer = team.Starters.First(p => p.Id == SubstitutingPlayerId.Value);
-
-        _playerPool.Remove(newPlayer);
-        team.ReplaceStarter(oldPlayer.Id, newPlayer);
-        _playerPool.Add(oldPlayer);
-
-        State = PreviousState ?? DraftState.DraftingStarters;
-        PreviousState = null;
-        SubstitutingPlayerId = null;
-        SubstitutingTeamId = null;
-        DraftVersion++;
-    }
-
-    public void CancelSubstitution(int expectedVersion)
-    {
-        if (PreviousState != DraftState.Completed)
-        {
-            ValidateVersion(expectedVersion);
-        }
-
-        if (State != DraftState.Substituting)
-            throw new DomainException("Nenhuma substituição em andamento para cancelar.");
-
-        State = PreviousState ?? DraftState.DraftingStarters;
-        PreviousState = null;
-        SubstitutingPlayerId = null;
-        SubstitutingTeamId = null;
-        DraftVersion++;
-    }
-
-    public void AllocateReserve(Guid teamId, Guid playerId, int expectedVersion)
-    {
-        if (State != DraftState.Completed)
-        {
-            ValidateVersion(expectedVersion);
-        }
-
-        if (!SnakeDraftTurnCalculator.IsStarterPhaseComplete(CurrentPickIndex, TargetTeamCount))
-            throw new DomainException("Fase de reservas ainda não está aberta. Todos os titulares devem ser escolhidos antes.");
-
-        if (State == DraftState.DraftingStarters)
-        {
-            State = DraftState.DraftingSubstitutes;
-        }
-        else if (State != DraftState.DraftingSubstitutes && State != DraftState.Completed)
-        {
-            throw new DomainException("Fase de reservas não está disponível neste status.");
-        }
-
-        var team = _teams.FirstOrDefault(t => t.Id == teamId)
-            ?? throw new DomainException("Equipe não encontrada.");
-
-        var player = _playerPool.FirstOrDefault(p => p.Id == playerId)
-            ?? throw new DomainException("Jogador não encontrado na pool.");
-
-        _playerPool.Remove(player);
-        team.AddReserve(player);
-        DraftVersion++;
-    }
-
-    public void RemoveReserve(Guid teamId, Guid playerId, int expectedVersion)
-    {
-        if (State != DraftState.Completed)
-        {
-            ValidateVersion(expectedVersion);
-        }
-
-        if (State != DraftState.DraftingSubstitutes && State != DraftState.Completed)
-            throw new DomainException("Remoção de reservas só é permitida na fase de reservas ou com o draft concluído.");
-
-        var team = _teams.FirstOrDefault(t => t.Id == teamId)
-            ?? throw new DomainException("Equipe não encontrada.");
-
-        var removedPlayer = team.RemoveReserve(playerId);
-        _playerPool.Add(removedPlayer);
-        DraftVersion++;
-    }
-
     public void CompleteDraft(int expectedVersion)
     {
         ValidateVersion(expectedVersion);
@@ -357,7 +243,7 @@ public class DraftSession : AggregateRoot<Guid>
             ?? throw new DomainException("Equipe não encontrada.");
 
         if (!isAdmin)
-            throw new DomainException("Apenas administradores do torneio têm permissão para alterar o nome da equipe.");
+            throw new ForbiddenDomainException("Apenas administradores do torneio têm permissão para alterar o nome da equipe.");
 
         var effectiveName = SnakeDraftCalculator.ResolveEffectiveTeamName(team, newName, _teams);
         team.Rename(effectiveName);

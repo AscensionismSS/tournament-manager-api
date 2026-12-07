@@ -47,7 +47,7 @@ public class IdentityUnitTests
     [Fact]
     public void User_LinkSteam_ShouldLockAccount_And_ThrowIfAlreadyLocked()
     {
-        var user = new User("player@dota.local", "hashed_pass", "Player One", UserRole.User);
+        var user = new User("player@dota.local", "hashed_pass", "Player_One", UserRole.User);
         Assert.False(user.IsSteamLocked);
         Assert.Null(user.SteamId);
 
@@ -126,7 +126,7 @@ public class IdentityUnitTests
         var result = await handler.Handle(new LoginCommand("login@dota.local", rawPassword), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(user.Id, result.Value.UserId);
+        Assert.Equal(user.Id, result.Value.User.UserId);
         Assert.NotEmpty(result.Value.Token);
     }
 
@@ -159,7 +159,7 @@ public class IdentityUnitTests
         var handler = new RegisterWithInvitationHandler(inviteRepo, userRepo, _passwordHasher, _jwtTokenGenerator, fakeDota);
 
         var result = await handler.Handle(
-            new RegisterWithInvitationCommand(invite.Code, "PlayerPass123!", "Novo Jogador", "newplayer@dota.local", SteamId: null),
+            new RegisterWithInvitationCommand(invite.Code, "PlayerPass123!", "Novo_Jogador", "newplayer@dota.local", SteamId: null),
             CancellationToken.None);
 
         Assert.True(result.IsFailure);
@@ -185,11 +185,11 @@ public class IdentityUnitTests
             CancellationToken.None);
 
         Assert.True(result.IsSuccess);
-        Assert.True(result.Value.IsSteamLinked);
-        Assert.True(result.Value.IsSteamLocked);
-        Assert.Equal(steamId, result.Value.SteamId);
-        Assert.Equal("DotaWarrior", result.Value.DotaPersonaName);
-        Assert.Equal(75, result.Value.DotaRankTier);
+        Assert.True(result.Value.User.IsSteamLinked);
+        Assert.True(result.Value.User.IsSteamLocked);
+        Assert.Equal(steamId.ToString(), result.Value.User.SteamId);
+        Assert.Equal("DotaWarrior", result.Value.User.DotaPersonaName);
+        Assert.Equal(75, result.Value.User.DotaRankTier);
     }
 
     [Fact]
@@ -222,8 +222,8 @@ public class IdentityUnitTests
     public async Task LinkSteamHandler_ShouldLockSteam_And_BlockDuplicateSteam()
     {
         var userRepo = new InMemoryUserRepository();
-        var user1 = new User("u1@dota.local", "hash", "User 1", UserRole.User);
-        var user2 = new User("u2@dota.local", "hash", "User 2", UserRole.User);
+        var user1 = new User("u1@dota.local", "hash", "User_1", UserRole.User);
+        var user2 = new User("u2@dota.local", "hash", "User_2", UserRole.User);
         await userRepo.AddAsync(user1);
         await userRepo.AddAsync(user2);
 
@@ -237,7 +237,7 @@ public class IdentityUnitTests
         var result1 = await handler.Handle(new LinkSteamCommand(steamId), CancellationToken.None);
         Assert.True(result1.IsSuccess);
         Assert.True(result1.Value.IsSteamLocked);
-        Assert.Equal(steamId, result1.Value.SteamId);
+        Assert.Equal(steamId.ToString(), result1.Value.SteamId);
         Assert.Equal(63, result1.Value.DotaRankTier);
 
         // User 2 tenta vincular a MESMA Steam -> Deve falhar!
@@ -338,7 +338,8 @@ public class IdentityUnitTests
         await repo.AddAsync(invite1);
         await repo.AddAsync(invite2);
 
-        var handler = new Identity.Application.Features.Invitations.GetInvitations.GetInvitationsHandler(repo);
+        var currentUserService = new FakeCurrentUserService(Guid.NewGuid(), "admin@dota.local", "TournamentAdmin");
+        var handler = new Identity.Application.Features.Invitations.GetInvitations.GetInvitationsHandler(repo, currentUserService);
         var result = await handler.Handle(new Identity.Application.Features.Invitations.GetInvitations.GetInvitationsQuery(), CancellationToken.None);
 
         Assert.Equal(2, result.Count);
@@ -381,8 +382,8 @@ public class IdentityUnitTests
         var result = await handler.Handle(new LoginCommand("Miracle-", rawPassword), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal("player@dota.local", result.Value.Email);
-        Assert.Equal("Miracle-", result.Value.DisplayName);
+        Assert.Equal("player@dota.local", result.Value.User.Email);
+        Assert.Equal("Miracle-", result.Value.User.DisplayName);
     }
 
     [Fact]
@@ -671,7 +672,7 @@ public class IdentityUnitTests
         var userRepo = new InMemoryUserRepository();
         var recoveryRepo = new InMemoryAccountRecoveryRepository();
 
-        var admin = new User("admin@dota.local", "hash", "Admin", UserRole.TournamentAdmin);
+        var admin = new User("admin@dota.local", "hash", "Admin", UserRole.SuperAdmin);
         var player = new User("player@dota.local", "hash", "Player", UserRole.User);
         player.LinkSteamAccount(76561198032934030ul, "DotaPro");
         await userRepo.AddAsync(admin);
@@ -680,7 +681,7 @@ public class IdentityUnitTests
         var token = new AccountRecoveryToken(player.Id, player.Email, RecoveryTokenType.SteamUnlockRequest, TimeSpan.FromDays(7));
         await recoveryRepo.AddAsync(token);
 
-        var adminService = new FakeCurrentUserService(admin.Id, admin.Email, "TournamentAdmin");
+        var adminService = new FakeCurrentUserService(admin.Id, admin.Email, "SuperAdmin");
         var rejectHandler = new Identity.Application.Features.Auth.RejectSteamUnlock.RejectSteamUnlockHandler(userRepo, recoveryRepo, adminService);
 
         var result = await rejectHandler.Handle(
@@ -738,6 +739,152 @@ public class IdentityUnitTests
             }
 
             return Task.FromResult<DotaProfileLookupResult?>(null);
+        }
+    }
+
+    [Theory]
+    [InlineData("A")]
+    [InlineData("NickComMaisDe24Caracteres1")]
+    [InlineData("Nick Com Espaco")]
+    [InlineData("Nick@Especial")]
+    [InlineData("Nick😀")]
+    public void User_DisplayName_ShouldEnforceLengthAndCharsetInDomain(string invalidNick)
+    {
+        Assert.Throws<DomainException>(() =>
+            new User("player@dota.local", "hashed_pass", invalidNick, UserRole.User));
+
+        var validUser = new User("player@dota.local", "hashed_pass", "Valid_Nick-1", UserRole.User);
+        Assert.Throws<DomainException>(() => validUser.UpdateDisplayName(invalidNick));
+    }
+
+    [Theory]
+    [InlineData("1234567")]                  // menor que 8
+    [InlineData("1234567890123456789012345")] // maior que 24
+    [InlineData("Senha Com Espaco")]
+    [InlineData("SenhaCom😀Emoji")]
+    [InlineData("Пароль123")]                // não-ASCII (cirílico)
+    [InlineData("Senha\t123")]               // controle
+    public void RegisterWithInvitationValidator_ShouldRejectInvalidPasswords(string invalidPassword)
+    {
+        var validator = new RegisterWithInvitationValidator();
+        var cmd = new RegisterWithInvitationCommand(
+            "INVITE-123",
+            invalidPassword,
+            "ValidNick",
+            "player@dota.local",
+            76561198000000001ul);
+
+        var result = validator.Validate(cmd);
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.PropertyName == nameof(RegisterWithInvitationCommand.Password));
+    }
+
+    [Fact]
+    public void RegisterWithInvitationValidator_ShouldAcceptValidAsciiPasswordAndNick()
+    {
+        var validator = new RegisterWithInvitationValidator();
+        var cmd = new RegisterWithInvitationCommand(
+            "INVITE-123",
+            "Pass!@#123",
+            "Valid_Nick-24",
+            "player@dota.local",
+            76561198000000001ul);
+
+        var result = validator.Validate(cmd);
+        Assert.True(result.IsValid);
+    }
+
+    [Theory]
+    [InlineData("1234567")]
+    [InlineData("1234567890123456789012345")]
+    [InlineData("Nova Senha1")]
+    [InlineData("NovaSenha🔥")]
+    public void ResetPasswordValidator_ShouldRejectInvalidPasswords(string invalidPassword)
+    {
+        var validator = new Identity.Application.Features.Auth.ResetPassword.ResetPasswordValidator();
+        var cmd = new Identity.Application.Features.Auth.ResetPassword.ResetPasswordCommand(
+            "valid-token-123",
+            invalidPassword,
+            invalidPassword);
+
+        var result = validator.Validate(cmd);
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.PropertyName == nameof(Identity.Application.Features.Auth.ResetPassword.ResetPasswordCommand.NewPassword));
+    }
+
+    [Fact]
+    public void RequestSteamUnlockValidator_ShouldRejectOver300CharsOrEmojis()
+    {
+        var validator = new Identity.Application.Features.Auth.RequestSteamUnlock.RequestSteamUnlockValidator();
+
+        var tooLong = validator.Validate(new Identity.Application.Features.Auth.RequestSteamUnlock.RequestSteamUnlockCommand(new string('a', 301)));
+        Assert.False(tooLong.IsValid);
+
+        var withEmoji = validator.Validate(new Identity.Application.Features.Auth.RequestSteamUnlock.RequestSteamUnlockCommand("Perdi acesso 😢"));
+        Assert.False(withEmoji.IsValid);
+
+        var valid = validator.Validate(new Identity.Application.Features.Auth.RequestSteamUnlock.RequestSteamUnlockCommand("Troquei de conta principal na Steam."));
+        Assert.True(valid.IsValid);
+    }
+
+    [Fact]
+    public async Task UnlockSteamAndApproveSteamUnlock_ShouldEmit_SteamUnlockedEventDto()
+    {
+        var userRepo = new InMemoryUserRepository();
+        var recoveryRepo = new InMemoryAccountRecoveryRepository();
+        var superAdmin = new User("super@dota.local", "hash", "SuperAdmin", UserRole.SuperAdmin);
+        var player = new User("player@dota.local", "hash", "PlayerOne", UserRole.User);
+        player.LinkSteamAccount(76561198032934030ul, "DotaPro", "https://avatar.url/a.png", 62, 120);
+        await userRepo.AddAsync(superAdmin);
+        await userRepo.AddAsync(player);
+
+        var notifier = new RecordingUserRealtimeNotifier();
+        var superService = new FakeCurrentUserService(superAdmin.Id, superAdmin.Email, "SuperAdmin");
+
+        // 1. UnlockSteam direto emite SteamUnlockedEventDto e retorna SteamLinkStatusDto
+        var unlockHandler = new UnlockSteamHandler(userRepo, superService, notifier);
+        var unlockRes = await unlockHandler.Handle(new UnlockSteamCommand(player.Id), CancellationToken.None);
+        Assert.True(unlockRes.IsSuccess);
+        Assert.False(unlockRes.Value.IsSteamLinked);
+        Assert.False(unlockRes.Value.IsSteamLocked);
+        Assert.Null(unlockRes.Value.SteamId);
+        Assert.Null(unlockRes.Value.DotaPersonaName);
+
+        var directEvent = Assert.Single(notifier.Events);
+        Assert.Equal(player.Id, directEvent.UserId);
+        Assert.False(directEvent.IsSteamLinked);
+        Assert.False(directEvent.IsSteamLocked);
+
+        // 2. Re-vincula e aprova via solicitação -> também emite SteamUnlockedEventDto
+        player.LinkSteamAccount(76561198032934031ul, "DotaPro2");
+        await userRepo.UpdateAsync(player);
+        var token = new AccountRecoveryToken(player.Id, player.Email, RecoveryTokenType.SteamUnlockRequest, TimeSpan.FromDays(7));
+        await recoveryRepo.AddAsync(token);
+
+        var approveHandler = new Identity.Application.Features.Auth.ApproveSteamUnlock.ApproveSteamUnlockHandler(
+            userRepo, recoveryRepo, superService, notifier);
+        var approveRes = await approveHandler.Handle(
+            new Identity.Application.Features.Auth.ApproveSteamUnlock.ApproveSteamUnlockCommand(token.Id),
+            CancellationToken.None);
+
+        Assert.True(approveRes.IsSuccess);
+        Assert.Equal(2, notifier.Events.Count);
+        Assert.Equal(player.Id, notifier.Events[1].UserId);
+        Assert.False(notifier.Events[1].IsSteamLinked);
+        Assert.False(notifier.Events[1].IsSteamLocked);
+    }
+
+    private sealed class RecordingUserRealtimeNotifier : IUserRealtimeNotifier
+    {
+        public List<Identity.Contracts.Auth.SteamUnlockedEventDto> Events { get; } = new();
+
+        public Task NotifySteamUnlockedAsync(
+            Guid userId,
+            Identity.Contracts.Auth.SteamUnlockedEventDto evt,
+            CancellationToken ct = default)
+        {
+            Events.Add(evt);
+            return Task.CompletedTask;
         }
     }
 

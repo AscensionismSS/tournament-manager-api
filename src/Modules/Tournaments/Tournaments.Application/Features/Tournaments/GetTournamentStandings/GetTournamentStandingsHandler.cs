@@ -61,13 +61,6 @@ public class GetTournamentStandingsHandler : IRequestHandler<GetTournamentStandi
             })
             .ToList();
 
-        return new TournamentStandingsDto(
-            TournamentId: tournament.Id,
-            TournamentName: tournament.Name,
-            Status: tournament.Status.ToString(),
-            Version: tournament.Version,
-            LastUpdatedAtUtc: tournament.LastUpdatedAtUtc,
-            Standings: standingDtos
-        );
+        return new TournamentStandingsDto(standingDtos);
     }
 }

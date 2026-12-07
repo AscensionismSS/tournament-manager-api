@@ -125,7 +125,7 @@ public class NewFixesUnitTests
         Assert.Equal("Time 1", team1.Name);
 
         // 4. Act 3: Não-admin (capitão) tenta renomear durante o draft -> deve ser bloqueado
-        var ex = Assert.Throws<DomainException>(() =>
+        var ex = Assert.Throws<ForbiddenDomainException>(() =>
             session.RenameTeam(team1.Id, "Illegal Name", session.DraftVersion, actingUserId: Guid.NewGuid().ToString(), isAdmin: false)
         );
         Assert.Contains("Apenas administradores do torneio têm permissão", ex.Message);
@@ -174,7 +174,7 @@ public class NewFixesUnitTests
         session.CompleteDraft(session.DraftVersion);
 
         // 2. Act & Assert: Não-admin com actingUserId nulo/vazio DEVE falhar (não pode contornar segurança)
-        var ex = Assert.Throws<DomainException>(() =>
+        var ex = Assert.Throws<ForbiddenDomainException>(() =>
             session.RenameTeam(team1.Id, "Hacker Team", session.DraftVersion, actingUserId: null, isAdmin: false)
         );
         Assert.Contains("Apenas administradores do torneio têm permissão", ex.Message);

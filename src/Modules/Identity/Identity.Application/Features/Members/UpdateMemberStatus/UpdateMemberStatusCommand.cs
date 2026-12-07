@@ -8,4 +8,4 @@ public record UpdateMemberStatusCommand(
     Guid UserId,
     bool IsActive,
     string? Reason = null
-) : IRequest<Result<MemberDto>>;
+) : IRequest<Result<MemberStatusUpdatedDto>>;

@@ -46,6 +46,9 @@ public class ForgotPasswordHandler : IRequestHandler<ForgotPasswordCommand, Resu
             return Result.Success(new RecoveryActionResponseDto(GenericSuccessMessage));
         }
 
+        // Invalida tokens anteriores ativos do mesmo tipo para evitar acúmulo ilimitado no banco
+        await _recoveryRepository.InvalidateActiveTokensAsync(user.Id, RecoveryTokenType.PasswordReset, cancellationToken);
+
         // Token expira em 1 hora para redefinição de senha
         var recoveryToken = new AccountRecoveryToken(
             user.Id,

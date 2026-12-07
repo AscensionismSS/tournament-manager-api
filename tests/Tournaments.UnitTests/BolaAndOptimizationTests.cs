@@ -52,7 +52,7 @@ public class BolaAndOptimizationTests
         session.AddPlayerToPool(playerId, "Player 1", externalUserId: "user-123");
 
         // Malicious user attempts BOLA/IDOR attack
-        var ex = Assert.Throws<DomainException>(() =>
+        var ex = Assert.Throws<ForbiddenDomainException>(() =>
             session.RemovePlayerFromPool(playerId, actingUserId: "attacker-666", isAdmin: false));
 
         Assert.Contains("permissão", ex.Message, StringComparison.OrdinalIgnoreCase);
@@ -66,7 +66,7 @@ public class BolaAndOptimizationTests
         var playerId = Guid.NewGuid();
         session.AddPlayerToPool(playerId, "Player 1", externalUserId: null);
 
-        var ex = Assert.Throws<DomainException>(() =>
+        var ex = Assert.Throws<ForbiddenDomainException>(() =>
             session.RemovePlayerFromPool(playerId, actingUserId: "any-user", isAdmin: false));
 
         Assert.Contains("permissão", ex.Message, StringComparison.OrdinalIgnoreCase);
@@ -87,6 +87,10 @@ public class BolaAndOptimizationTests
         session.AddPlayerToPool(cap3Id, "Cap 3", externalUserId: "cap-3");
         session.AddPlayerToPool(cap4Id, "Cap 4", externalUserId: "cap-4");
         session.AddPlayerToPool(starterId, "Starter 1", externalUserId: "starter-1");
+        for (int i = 2; i <= 16; i++)
+        {
+            session.AddPlayerToPool(Guid.NewGuid(), $"Starter {i}", externalUserId: $"starter-{i}");
+        }
 
         session.SelectCaptain(cap1Id, session.DraftVersion, session.Teams.ElementAt(0).Id);
         session.SelectCaptain(cap2Id, session.DraftVersion, session.Teams.ElementAt(1).Id);

@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Tournaments.Application.Common.Interfaces;
 using Tournaments.Domain.Repositories;
 using Tournaments.Infrastructure.Persistence;
 using Tournaments.Infrastructure.Repositories;
@@ -13,14 +15,29 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration? configuration = null)
     {
-        var connectionString = configuration?.GetConnectionString("TournamentsDatabase")
-            ?? "Host=localhost;Database=TournamentEngineDb;Username=postgres;Password=postgres";
-
-        services.AddDbContext<TournamentDbContext>(options =>
+        services.AddDbContext<TournamentDbContext>((sp, options) =>
         {
-            options.UseNpgsql(connectionString);
+            var resolvedConfig = sp.GetService<IConfiguration>() ?? configuration;
+            var connectionString = resolvedConfig?.GetConnectionString("TournamentsDatabase");
+
+            if (string.IsNullOrWhiteSpace(connectionString))
+            {
+                var env = sp.GetService<IHostEnvironment>();
+                if (env is not null && !env.IsDevelopment())
+                {
+                    throw new InvalidOperationException(
+                        "Segurança Crítica: 'ConnectionStrings:TournamentsDatabase' deve ser configurada explicitamente em Produção.");
+                }
+
+                connectionString = "Host=localhost;Database=TournamentEngineDb;Username=postgres";
+            }
+
+            options.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory_Tournaments"));
         });
 
+        services.AddScoped<IUnitOfWork, EfTournamentUnitOfWork>();
         services.AddScoped<ITournamentRepository, EfTournamentRepository>();
         services.AddScoped<IDraftSessionRepository, EfDraftSessionRepository>();
         services.AddScoped<IMatchSeriesRepository, EfMatchSeriesRepository>();

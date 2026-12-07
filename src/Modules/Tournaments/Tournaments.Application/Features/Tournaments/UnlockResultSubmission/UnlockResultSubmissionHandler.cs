@@ -6,7 +6,7 @@ using Tournaments.Domain.Repositories;
 
 namespace Tournaments.Application.Features.Tournaments.UnlockResultSubmission;
 
-public class UnlockResultSubmissionHandler : IRequestHandler<UnlockResultSubmissionCommand, TournamentDto>
+public class UnlockResultSubmissionHandler : IRequestHandler<UnlockResultSubmissionCommand, TournamentResultLockDto>
 {
     private readonly ITournamentRepository _tournamentRepository;
     private readonly ITournamentRealtimeNotifier? _notifier;
@@ -19,7 +19,7 @@ public class UnlockResultSubmissionHandler : IRequestHandler<UnlockResultSubmiss
         _notifier = notifier;
     }
 
-    public async Task<TournamentDto> Handle(UnlockResultSubmissionCommand request, CancellationToken cancellationToken)
+    public async Task<TournamentResultLockDto> Handle(UnlockResultSubmissionCommand request, CancellationToken cancellationToken)
     {
         var tournament = await _tournamentRepository.GetByIdAsync(request.TournamentId, cancellationToken)
             ?? throw new DomainException($"Torneio '{request.TournamentId}' não encontrado.");
@@ -43,6 +43,6 @@ public class UnlockResultSubmissionHandler : IRequestHandler<UnlockResultSubmiss
             ), cancellationToken);
         }
 
-        return tournament.ToDto();
+        return tournament.ToResultLockDto();
     }
 }

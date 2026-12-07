@@ -6,9 +6,9 @@ using MediatR;
 
 namespace Identity.Application.Features.Auth.GetCurrentUser;
 
-public record GetCurrentUserQuery : IRequest<Result<UserDto>>;
+public record GetCurrentUserQuery : IRequest<Result<CurrentUserProfileDto>>;
 
-public class GetCurrentUserHandler : IRequestHandler<GetCurrentUserQuery, Result<UserDto>>
+public class GetCurrentUserHandler : IRequestHandler<GetCurrentUserQuery, Result<CurrentUserProfileDto>>
 {
     private readonly IUserRepository _userRepository;
     private readonly ICurrentUserService _currentUserService;
@@ -24,19 +24,24 @@ public class GetCurrentUserHandler : IRequestHandler<GetCurrentUserQuery, Result
         _rootOwnerService = rootOwnerService;
     }
 
-    public async Task<Result<UserDto>> Handle(GetCurrentUserQuery request, CancellationToken cancellationToken)
+    public async Task<Result<CurrentUserProfileDto>> Handle(GetCurrentUserQuery request, CancellationToken cancellationToken)
     {
         if (!_currentUserService.IsAuthenticated || !_currentUserService.UserId.HasValue)
         {
-            return Result.Failure<UserDto>("Usuário não autenticado.");
+            return Result.Failure<CurrentUserProfileDto>("Usuário não autenticado.");
         }
 
         var user = await _userRepository.GetByIdAsync(_currentUserService.UserId.Value, cancellationToken);
         if (user is null)
         {
-            return Result.Failure<UserDto>("Usuário não encontrado.");
+            return Result.Failure<CurrentUserProfileDto>("Usuário não encontrado.");
         }
 
-        return Result.Success(user.ToDto(isRootOwner: _rootOwnerService?.HasRootOwnerAuthority(user) == true));
+        if (!user.IsActive)
+        {
+            return Result.Failure<CurrentUserProfileDto>("Sua conta está desativada.");
+        }
+
+        return Result.Success(user.ToCurrentUserProfileDto(isRootOwner: _rootOwnerService?.HasRootOwnerAuthority(user) == true));
     }
 }

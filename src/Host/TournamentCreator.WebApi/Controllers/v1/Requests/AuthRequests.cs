@@ -25,3 +25,5 @@ public record ResetPasswordApiRequest(string Token, string NewPassword, string C
 public record ForgotLoginApiRequest(string Email);
 
 public record RequestSteamUnlockApiRequest(string? Reason = null);
+
+public record UpdateTwitchChannelApiRequest(string? Channel, bool? ShowInTsurusLive = null);

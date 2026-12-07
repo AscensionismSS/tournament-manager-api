@@ -23,7 +23,7 @@ public class ArchitectureSrpRefactoringTests
 
         var unauthorizedUserId = Guid.NewGuid();
 
-        var ex = Assert.Throws<DomainException>(() =>
+        var ex = Assert.Throws<ForbiddenDomainException>(() =>
             validator.ValidateCallerPermission(unauthorizedUserId, teamA, teamB, isAdmin: false));
         Assert.Contains("Apenas os capitães", ex.Message);
 

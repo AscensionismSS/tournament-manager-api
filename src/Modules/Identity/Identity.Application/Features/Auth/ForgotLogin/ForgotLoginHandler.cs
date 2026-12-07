@@ -45,6 +45,9 @@ public class ForgotLoginHandler : IRequestHandler<ForgotLoginCommand, Result<Rec
             return Result.Success(new RecoveryActionResponseDto(GenericSuccessMessage));
         }
 
+        // Invalida tokens anteriores ativos do mesmo tipo para evitar acúmulo ilimitado no banco
+        await _recoveryRepository.InvalidateActiveTokensAsync(user.Id, RecoveryTokenType.LoginRecovery, cancellationToken);
+
         // Token expira em 24 horas para recuperação de login
         var recoveryToken = new AccountRecoveryToken(
             user.Id,

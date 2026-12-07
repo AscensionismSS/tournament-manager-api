@@ -6,8 +6,12 @@ using MediatR;
 
 namespace Identity.Application.Features.Auth.Login;
 
-public class LoginHandler : IRequestHandler<LoginCommand, Result<AuthResponseDto>>
+public class LoginHandler : IRequestHandler<LoginCommand, Result<AuthSessionDto>>
 {
+    // Hash PBKDF2 dummy (600k iterações) para mitigar timing side-channel quando o usuário não existe
+    private const string DummyPasswordHash =
+        "0000000000000000000000000000000000000000000000000000000000000000:00000000000000000000000000000000:600000:SHA256";
+
     private readonly IUserRepository _userRepository;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IJwtTokenGenerator _jwtTokenGenerator;
@@ -25,18 +29,19 @@ public class LoginHandler : IRequestHandler<LoginCommand, Result<AuthResponseDto
         _rootOwnerService = rootOwnerService;
     }
 
-    public async Task<Result<AuthResponseDto>> Handle(LoginCommand request, CancellationToken cancellationToken)
+    public async Task<Result<AuthSessionDto>> Handle(LoginCommand request, CancellationToken cancellationToken)
     {
         var user = await _userRepository.GetByIdentifierAsync(request.Identifier.Trim(), cancellationToken);
         if (user is null)
         {
-            return Result.Failure<AuthResponseDto>("Credenciais inválidas.");
+            _passwordHasher.VerifyPassword(request.Password, DummyPasswordHash);
+            return Result.Failure<AuthSessionDto>("Credenciais inválidas.");
         }
 
         bool isPasswordValid = _passwordHasher.VerifyPassword(request.Password, user.PasswordHash);
         if (!isPasswordValid)
         {
-            return Result.Failure<AuthResponseDto>("Credenciais inválidas.");
+            return Result.Failure<AuthSessionDto>("Credenciais inválidas.");
         }
 
         if (!user.IsActive)
@@ -44,7 +49,12 @@ public class LoginHandler : IRequestHandler<LoginCommand, Result<AuthResponseDto
             string reasonMsg = string.IsNullOrWhiteSpace(user.StatusReason)
                 ? "Sua conta foi desativada pela administração da plataforma."
                 : $"Sua conta foi desativada pela administração. Motivo: {user.StatusReason}";
-            return Result.Failure<AuthResponseDto>(reasonMsg);
+            return Result.Failure<AuthSessionDto>(reasonMsg);
+        }
+
+        if (_passwordHasher.NeedsRehash(user.PasswordHash))
+        {
+            user.UpdatePassword(_passwordHasher.HashPassword(request.Password), revokeExistingSessions: false);
         }
 
         user.RecordLogin();
@@ -52,7 +62,7 @@ public class LoginHandler : IRequestHandler<LoginCommand, Result<AuthResponseDto
 
         var (token, expiresAtUtc) = _jwtTokenGenerator.GenerateToken(user);
 
-        return Result.Success(user.ToAuthResponseDto(
+        return Result.Success(user.ToAuthSessionDto(
             token,
             expiresAtUtc,
             isRootOwner: _rootOwnerService?.HasRootOwnerAuthority(user) == true));

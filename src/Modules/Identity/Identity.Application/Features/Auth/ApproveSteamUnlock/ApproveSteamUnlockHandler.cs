@@ -39,9 +39,9 @@ public class ApproveSteamUnlockHandler : IRequestHandler<ApproveSteamUnlockComma
         }
 
         var adminUser = await _userRepository.GetByIdAsync(_currentUserService.UserId.Value, cancellationToken);
-        if (adminUser is null || (adminUser.Role != UserRole.SuperAdmin && adminUser.Role != UserRole.TournamentAdmin))
+        if (adminUser is null || adminUser.Role != UserRole.SuperAdmin)
         {
-            return Result.Failure<RecoveryActionResponseDto>("Apenas administradores podem aprovar solicitações de troca de Steam.");
+            return Result.Failure<RecoveryActionResponseDto>("Apenas o SuperAdmin pode aprovar solicitações de troca de Steam.");
         }
 
         var token = await _recoveryRepository.GetByIdAsync(request.RequestId, cancellationToken);
@@ -55,9 +55,9 @@ public class ApproveSteamUnlockHandler : IRequestHandler<ApproveSteamUnlockComma
             return Result.Failure<RecoveryActionResponseDto>("Esta solicitação não é do tipo troca de conta Steam.");
         }
 
-        if (token.IsUsed)
+        if (!token.IsActive(DateTime.UtcNow))
         {
-            return Result.Failure<RecoveryActionResponseDto>("Esta solicitação já foi aprovada ou atendida anteriormente.");
+            return Result.Failure<RecoveryActionResponseDto>("Esta solicitação já foi atendida ou expirou.");
         }
 
         var targetUser = await _userRepository.GetByIdAsync(token.UserId, cancellationToken);
@@ -73,13 +73,9 @@ public class ApproveSteamUnlockHandler : IRequestHandler<ApproveSteamUnlockComma
                 "A solicitação de troca de Steam do proprietário raiz (AdminSeed) só pode ser aprovada pelo próprio proprietário.");
         }
 
-        // Se for SuperAdmin, chama o método de domínio UnlockSteam
-        // Para atender com segurança a invariante do User.cs:
         try
         {
-            targetUser.UnlockSteam(
-                adminUser.Role == UserRole.SuperAdmin ? adminUser : new Domain.Entities.User("system@dota.local", "hash", "System Admin", UserRole.SuperAdmin),
-                isTargetRootOwner);
+            targetUser.UnlockSteam(adminUser, isTargetRootOwner);
         }
         catch (DomainException ex)
         {
@@ -95,7 +91,7 @@ public class ApproveSteamUnlockHandler : IRequestHandler<ApproveSteamUnlockComma
         {
             await _userRealtimeNotifier.NotifySteamUnlockedAsync(
                 targetUser.Id,
-                targetUser.ToDto(isRootOwner: _rootOwnerService?.HasRootOwnerAuthority(targetUser) == true),
+                targetUser.ToSteamUnlockedEventDto(),
                 cancellationToken);
         }
 

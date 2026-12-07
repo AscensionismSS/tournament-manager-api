@@ -1,4 +1,5 @@
 using BuildingBlocks.Domain;
+using Identity.Application.Common.Interfaces;
 using Identity.Contracts.Auth;
 using Identity.Domain.Enums;
 using Identity.Domain.Repositories;
@@ -10,13 +11,16 @@ public class RecoverLoginHandler : IRequestHandler<RecoverLoginQuery, Result<Rec
 {
     private readonly IUserRepository _userRepository;
     private readonly IAccountRecoveryRepository _recoveryRepository;
+    private readonly IRootOwnerService? _rootOwnerService;
 
     public RecoverLoginHandler(
         IUserRepository userRepository,
-        IAccountRecoveryRepository recoveryRepository)
+        IAccountRecoveryRepository recoveryRepository,
+        IRootOwnerService? rootOwnerService = null)
     {
         _userRepository = userRepository;
         _recoveryRepository = recoveryRepository;
+        _rootOwnerService = rootOwnerService;
     }
 
     public async Task<Result<RecoveredLoginDto>> Handle(
@@ -35,9 +39,12 @@ public class RecoverLoginHandler : IRequestHandler<RecoverLoginQuery, Result<Rec
         }
 
         var user = await _userRepository.GetByIdAsync(recoveryToken.UserId, cancellationToken);
-        if (user is null)
+        if (user is null || _rootOwnerService?.IsRootOwner(user) == true)
         {
-            return Result.Failure<RecoveredLoginDto>("Usuário associado ao link de recuperação não foi encontrado.");
+            return Result.Failure<RecoveredLoginDto>(
+                user is null
+                    ? "Usuário associado ao link de recuperação não foi encontrado."
+                    : "Link de recuperação de login inválido ou expirado.");
         }
 
         // Uso único para proteção de privacidade

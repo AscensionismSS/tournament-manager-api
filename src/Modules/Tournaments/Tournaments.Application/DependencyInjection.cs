@@ -8,10 +8,17 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddTournamentsApplication(this IServiceCollection services)
     {
+        bool hasValidationBehavior = services.Any(d =>
+            d.ServiceType == typeof(MediatR.IPipelineBehavior<,>) &&
+            d.ImplementationType is { Name: "ValidationBehavior`2" });
+
         services.AddMediatR(cfg =>
         {
             cfg.RegisterServicesFromAssembly(typeof(DependencyInjection).Assembly);
-            cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
+            if (!hasValidationBehavior)
+            {
+                cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
+            }
         });
 
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
@@ -19,6 +26,8 @@ public static class DependencyInjection
         services.AddScoped<Tournaments.Application.Common.Interfaces.IBracketProgressionService, Tournaments.Application.Common.Services.BracketProgressionService>();
         services.AddScoped<Tournaments.Application.Features.Matches.UploadMatchReplay.IReplayValidationService, Tournaments.Application.Features.Matches.UploadMatchReplay.ReplayValidationService>();
         services.AddScoped<Tournaments.Application.Features.Matches.UploadMatchReplay.IReplayRosterMatcherService, Tournaments.Application.Features.Matches.UploadMatchReplay.ReplayRosterMatcherService>();
+        services.AddScoped<Tournaments.Application.Features.Players.Services.IPlayerParticipationResolver, Tournaments.Application.Features.Players.Services.PlayerParticipationResolver>();
+        services.AddScoped<Tournaments.Application.Features.Players.Services.IPlayerStatsAggregator, Tournaments.Application.Features.Players.Services.PlayerStatsAggregator>();
 
         return services;
     }

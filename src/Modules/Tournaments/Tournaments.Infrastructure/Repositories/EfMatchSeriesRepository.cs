@@ -29,6 +29,28 @@ public class EfMatchSeriesRepository : IMatchSeriesRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<MatchSeries>> GetAllAsync(CancellationToken cancellationToken = default)
+    {
+        return await _dbContext.MatchSeries
+            .AsNoTracking()
+            .Include(s => s.Games)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<MatchSeries>> GetByTournamentIdsAsync(
+        IReadOnlyCollection<Guid> tournamentIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (tournamentIds.Count == 0)
+            return Array.Empty<MatchSeries>();
+
+        return await _dbContext.MatchSeries
+            .AsNoTracking()
+            .Include(s => s.Games)
+            .Where(s => tournamentIds.Contains(s.TournamentId))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task AddAsync(MatchSeries series, CancellationToken cancellationToken = default)
     {
         await _dbContext.MatchSeries.AddAsync(series, cancellationToken);

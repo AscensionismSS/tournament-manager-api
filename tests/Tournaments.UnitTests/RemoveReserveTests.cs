@@ -22,9 +22,7 @@ public class RemoveReserveTests
         }
 
         public Task NotifyDraftCompletedAsync(Guid tournamentId, DraftCompletedEventDto evt, CancellationToken ct = default) => Task.CompletedTask;
-        public Task NotifyPlayerPickedAsync(Guid tournamentId, PlayerPickedEventDto evt, CancellationToken ct = default) => Task.CompletedTask;
         public Task NotifySubstitutionCanceledAsync(Guid tournamentId, SubstitutionCanceledEventDto evt, CancellationToken ct = default) => Task.CompletedTask;
-        public Task NotifySubstitutionConfirmedAsync(Guid tournamentId, SubstitutionConfirmedEventDto evt, CancellationToken ct = default) => Task.CompletedTask;
         public Task NotifySubstitutionStartedAsync(Guid tournamentId, SubstitutionStartedEventDto evt, CancellationToken ct = default) => Task.CompletedTask;
         public Task NotifyTournamentWebhookAsync(Tournaments.Contracts.Tournaments.TournamentWebhookEventDto evt, CancellationToken ct = default) => Task.CompletedTask;
     }

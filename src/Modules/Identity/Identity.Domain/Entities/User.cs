@@ -1,15 +1,22 @@
+using System.Text.RegularExpressions;
 using BuildingBlocks.Domain;
 using Identity.Domain.Enums;
 
 namespace Identity.Domain.Entities;
 
-public class User : AggregateRoot<Guid>
+public partial class User : AggregateRoot<Guid>
 {
+    public const int DisplayNameMinLength = 2;
+    public const int DisplayNameMaxLength = 24;
+    public const string DisplayNamePattern = @"^[a-zA-Z0-9_-]+$";
+
+    public const int TwitchLoginMinLength = 3;
+    public const int TwitchLoginMaxLength = 25;
+    public const string TwitchLoginPattern = @"^[a-z0-9][a-z0-9_]{2,24}$";
+
+    public const ulong SteamIdOffset = 76561197960265728UL;
     public const ulong SteamId64Base = 76561197960265728UL;
     public const ulong MaxSteamId64 = SteamId64Base + uint.MaxValue;
-
-    public static bool IsValidSteamId64(ulong steamId) =>
-        steamId > SteamId64Base && steamId <= MaxSteamId64;
 
     public string Email { get; private set; } = string.Empty;
     public string PasswordHash { get; private set; } = string.Empty;
@@ -24,6 +31,10 @@ public class User : AggregateRoot<Guid>
     public string? DotaAvatarUrl { get; private set; }
     public DateTime? LastDotaSyncAtUtc { get; private set; }
 
+    public string? TwitchLogin { get; private set; }
+    public bool ShowInTsurusLive { get; private set; } = true;
+    public DateTime? TwitchLastLiveAtUtc { get; private set; }
+
     private readonly List<DotaRole> _roles = [];
     public IReadOnlyCollection<DotaRole> Roles => _roles.AsReadOnly();
     public DotaRole? PreferredRole { get; private set; }
@@ -34,6 +45,7 @@ public class User : AggregateRoot<Guid>
 
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime? LastLoginAtUtc { get; private set; }
+    public DateTime? PasswordChangedAtUtc { get; private set; }
 
     public UserPreferences Preferences { get; private set; } = UserPreferences.Default;
 
@@ -51,13 +63,10 @@ public class User : AggregateRoot<Guid>
         if (string.IsNullOrWhiteSpace(passwordHash))
             throw new DomainException("O hash de senha é obrigatório.");
 
-        if (string.IsNullOrWhiteSpace(displayName))
-            throw new DomainException("O nome de exibição é obrigatório.");
-
         Id = Guid.NewGuid();
         Email = email.Trim().ToLowerInvariant();
         PasswordHash = passwordHash;
-        DisplayName = displayName.Trim();
+        DisplayName = ValidateDisplayName(displayName);
         Role = role;
         IsSteamLocked = false;
         CreatedAtUtc = DateTime.UtcNow;
@@ -68,75 +77,36 @@ public class User : AggregateRoot<Guid>
         LastLoginAtUtc = DateTime.UtcNow;
     }
 
-    public void LinkSteamAccount(
-        ulong steamId,
-        string personaName,
-        string? avatarUrl = null,
-        int? rankTier = null,
-        int? leaderboardRank = null)
-    {
-        if (!IsValidSteamId64(steamId))
-            throw new DomainException("SteamID inválido.");
-
-        if (IsSteamLocked)
-            throw new DomainException("A conta Steam já está vinculada e bloqueada. Solicite a um administrador para alterá-la.");
-
-        SteamId = steamId;
-        IsSteamLocked = true;
-        DotaPersonaName = personaName?.Trim();
-        DotaAvatarUrl = avatarUrl?.Trim();
-        DotaRankTier = rankTier;
-        DotaLeaderboardRank = leaderboardRank;
-        LastDotaSyncAtUtc = DateTime.UtcNow;
-    }
-
-    public void UnlockSteam(User adminUser, bool isTargetRootOwner = false)
-    {
-        if (adminUser.Role != UserRole.SuperAdmin)
-            throw new DomainException("Apenas o SuperAdmin pode desbloquear a vinculação da Steam.");
-
-        if (isTargetRootOwner && adminUser.Id != Id)
-            throw new DomainException("A conta Steam do proprietário raiz (AdminSeed) só pode ser desbloqueada pelo próprio proprietário.");
-
-        IsSteamLocked = false;
-        SteamId = null;
-        DotaRankTier = null;
-        DotaLeaderboardRank = null;
-        DotaPersonaName = null;
-        DotaAvatarUrl = null;
-        LastDotaSyncAtUtc = null;
-    }
-
-    public void UpdateDotaProfile(
-        string personaName,
-        string? avatarUrl = null,
-        int? rankTier = null,
-        int? leaderboardRank = null)
-    {
-        if (!SteamId.HasValue)
-            throw new DomainException("Nenhuma conta Steam vinculada para atualizar dados.");
-
-        DotaPersonaName = personaName?.Trim();
-        DotaAvatarUrl = avatarUrl?.Trim();
-        DotaRankTier = rankTier;
-        DotaLeaderboardRank = leaderboardRank;
-        LastDotaSyncAtUtc = DateTime.UtcNow;
-    }
-
-    public void UpdatePassword(string newPasswordHash)
+    public void UpdatePassword(string newPasswordHash, bool revokeExistingSessions = true)
     {
         if (string.IsNullOrWhiteSpace(newPasswordHash))
             throw new DomainException("O novo hash de senha é obrigatório.");
 
         PasswordHash = newPasswordHash;
+        if (revokeExistingSessions)
+        {
+            PasswordChangedAtUtc = DateTime.UtcNow;
+        }
     }
 
     public void UpdateDisplayName(string newDisplayName)
     {
-        if (string.IsNullOrWhiteSpace(newDisplayName))
+        DisplayName = ValidateDisplayName(newDisplayName);
+    }
+
+    private static string ValidateDisplayName(string displayName)
+    {
+        if (string.IsNullOrWhiteSpace(displayName))
             throw new DomainException("O nome de exibição é obrigatório.");
 
-        DisplayName = newDisplayName.Trim();
+        var trimmed = displayName.Trim();
+        if (trimmed.Length < DisplayNameMinLength || trimmed.Length > DisplayNameMaxLength)
+            throw new DomainException($"O nick da plataforma deve ter entre {DisplayNameMinLength} e {DisplayNameMaxLength} caracteres.");
+
+        if (!Regex.IsMatch(trimmed, DisplayNamePattern))
+            throw new DomainException("O nick da plataforma pode conter apenas letras, números, '-' e '_', sem espaços ou caracteres especiais.");
+
+        return trimmed;
     }
 
     public void PromoteRole(UserRole newRole, User adminUser, bool isTargetRootOwner = false)
@@ -158,6 +128,16 @@ public class User : AggregateRoot<Guid>
         if (inputRoles.Count == 0)
         {
             throw new DomainException("Selecione ao menos uma função no Dota 2.");
+        }
+
+        if (inputRoles.Any(r => !Enum.IsDefined(typeof(DotaRole), r)))
+        {
+            throw new DomainException("Uma ou mais funções informadas são inválidas.");
+        }
+
+        if (preferredRole.HasValue && !Enum.IsDefined(typeof(DotaRole), preferredRole.Value))
+        {
+            throw new DomainException("A função favorita informada é inválida.");
         }
 
         // Regra 1: Se o jogador marcou todas as 5 funções ou marcou Flex, ele é Flex

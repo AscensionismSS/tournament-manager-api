@@ -14,21 +14,9 @@ public class TestRealtimeNotifier : ITournamentRealtimeNotifier
         return Task.CompletedTask;
     }
 
-    public Task NotifyPlayerPickedAsync(Guid tournamentId, PlayerPickedEventDto evt, CancellationToken ct = default)
-    {
-        Notifications.Add($"PlayerPicked_{evt.Player.Name}");
-        return Task.CompletedTask;
-    }
-
     public Task NotifySubstitutionStartedAsync(Guid tournamentId, SubstitutionStartedEventDto evt, CancellationToken ct = default)
     {
         Notifications.Add($"SubstitutionStarted_{evt.PlayerId}");
-        return Task.CompletedTask;
-    }
-
-    public Task NotifySubstitutionConfirmedAsync(Guid tournamentId, SubstitutionConfirmedEventDto evt, CancellationToken ct = default)
-    {
-        Notifications.Add("SubstitutionConfirmed");
         return Task.CompletedTask;
     }
 

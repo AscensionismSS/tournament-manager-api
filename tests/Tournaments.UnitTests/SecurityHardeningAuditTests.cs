@@ -562,29 +562,36 @@ public class SecurityHardeningAuditTests
         var repo = new InMemoryUserRepository();
         var superAdmin = new User("super@dota.local", "hash", "SuperAdminNick", UserRole.SuperAdmin);
         var callerPlayer = new User("caller@dota.local", "hash", "CallerPlayer", UserRole.User);
+        var otherActivePlayer = new User("other@secret-email.com", "hash", "OtherActivePlayer", UserRole.User);
         var bannedPlayer = new User("banned@secret-email.com", "hash", "BannedPlayer", UserRole.User);
         bannedPlayer.SetActive(false, "Suspenso por toxicidade em lobby", superAdmin);
 
         await repo.AddAsync(superAdmin);
         await repo.AddAsync(callerPlayer);
+        await repo.AddAsync(otherActivePlayer);
         await repo.AddAsync(bannedPlayer);
 
-        // 1. Jogador comum (Role = User) lista membros
+        // 1. Jogador comum (Role = User) lista membros: não vê desativados e vê e-mail mascarado de terceiros ativos
         var regularUserContext = new StubCurrentUserService(callerPlayer.Id, callerPlayer.Email, "User");
         var getMembersAsUser = new GetMembersHandler(repo, regularUserContext);
-        var listAsUser = await getMembersAsUser.Handle(new GetMembersQuery(), CancellationToken.None);
+        var listAsUser = await getMembersAsUser.Handle(new GetMembersQuery(IsActive: false), CancellationToken.None);
 
         Assert.True(listAsUser.IsSuccess);
-        var bannedDtoForUser = listAsUser.Value.Single(m => m.UserId == bannedPlayer.Id);
-        Assert.Equal(string.Empty, bannedDtoForUser.Email); // E-mail de terceiros mascarado!
-        Assert.Null(bannedDtoForUser.StatusReason);         // Motivo administrativo omitido!
+        Assert.DoesNotContain(listAsUser.Value, m => m.UserId == bannedPlayer.Id);
+        var otherDtoForUser = listAsUser.Value.Single(m => m.UserId == otherActivePlayer.Id);
+        Assert.Equal(string.Empty, otherDtoForUser.Email); // E-mail de terceiros mascarado!
+        Assert.Null(otherDtoForUser.StatusReason);         // Motivo administrativo omitido!
 
         var selfDtoForUser = listAsUser.Value.Single(m => m.UserId == callerPlayer.Id);
         Assert.Equal("ca***@d***.local", selfDtoForUser.Email); // Mesmo próprio usuário na listagem pública usa máscara fixa
 
-        // 2. Jogador comum busca outro membro por ID vs si mesmo
+        // 2. Jogador comum busca outro membro por ID: desativado retorna falha (404), ativo terceiro mascara e-mail
         var getByIdAsUser = new GetMemberByIdHandler(repo, regularUserContext);
-        var otherById = await getByIdAsUser.Handle(new GetMemberByIdQuery(bannedPlayer.Id), CancellationToken.None);
+        var bannedById = await getByIdAsUser.Handle(new GetMemberByIdQuery(bannedPlayer.Id), CancellationToken.None);
+        Assert.True(bannedById.IsFailure);
+
+        var otherById = await getByIdAsUser.Handle(new GetMemberByIdQuery(otherActivePlayer.Id), CancellationToken.None);
+        Assert.True(otherById.IsSuccess);
         Assert.Equal(string.Empty, otherById.Value.Email);
         Assert.Null(otherById.Value.StatusReason);
 
@@ -792,11 +799,35 @@ public class SecurityHardeningAuditTests
                 Assert.Equal(HttpStatusCode.OK, legitCorsResp.StatusCode);
                 Assert.Equal("https://tsurus-cup.pages.dev", legitCorsResp.Headers.GetValues("Access-Control-Allow-Origin").Single());
 
-                // PII: Jogador comum NÃO vê e-mail do SuperAdmin, e o seu próprio vem com máscara fixa na tabela de membros
-                var members = await legitCorsResp.Content.ReadFromJsonAsync<List<MemberDto>>();
-                Assert.NotNull(members);
-                Assert.Equal(string.Empty, members!.Single(m => m.UserId == superAdmin.Id).Email);
-                Assert.Equal("pl***@p***.mail", members.Single(m => m.UserId == playerA.Id).Email);
+                // Contrato Público (PublicMemberDto): /api/v1/users NÃO expõe e-mail, statusReason, isSteamLocked, isActive ou isRootOwner
+                var rawPublicJson = await legitCorsResp.Content.ReadAsStringAsync();
+                Assert.DoesNotContain("\"email\"", rawPublicJson, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("\"statusReason\"", rawPublicJson, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("\"isRootOwner\"", rawPublicJson, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("\"isSteamLocked\"", rawPublicJson, StringComparison.OrdinalIgnoreCase);
+                var publicMembers = System.Text.Json.JsonSerializer.Deserialize<List<PublicMemberDto>>(
+                    rawPublicJson,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                Assert.NotNull(publicMembers);
+                Assert.Contains(publicMembers!, m => m.UserId == playerA.Id);
+            }
+
+            // A.2) Rota administrativa /api/v1/admin/members: jogador comum recebe 403; SuperAdmin recebe AdminMemberDto com e-mail mascarado
+            using (var playerAdminMembersReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/admin/members"))
+            {
+                playerAdminMembersReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", playerToken);
+                using var playerAdminMembersResp = await client.SendAsync(playerAdminMembersReq);
+                Assert.Equal(HttpStatusCode.Forbidden, playerAdminMembersResp.StatusCode);
+            }
+
+            using (var superAdminMembersReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/admin/members"))
+            {
+                superAdminMembersReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", superToken);
+                using var superAdminMembersResp = await client.SendAsync(superAdminMembersReq);
+                Assert.Equal(HttpStatusCode.OK, superAdminMembersResp.StatusCode);
+                var adminMembers = await superAdminMembersResp.Content.ReadFromJsonAsync<List<AdminMemberDto>>();
+                Assert.NotNull(adminMembers);
+                Assert.Equal("pl***@p***.mail", adminMembers!.Single(m => m.UserId == playerA.Id).Email);
             }
 
             // B) Torneio ainda em Rascunho (Draft) -> jogador comum tentando POST sem body deve ser bloqueado pela regra de inscrições fechadas (não 400 de model binder!)
@@ -1859,9 +1890,7 @@ public class SecurityHardeningAuditTests
     private sealed class NoOpTournamentNotifier : ITournamentRealtimeNotifier
     {
         public Task NotifyDraftStateSnapshotAsync(Guid tournamentId, DraftStateSnapshotDto snapshot, CancellationToken ct = default) => Task.CompletedTask;
-        public Task NotifyPlayerPickedAsync(Guid tournamentId, PlayerPickedEventDto evt, CancellationToken ct = default) => Task.CompletedTask;
         public Task NotifySubstitutionStartedAsync(Guid tournamentId, SubstitutionStartedEventDto evt, CancellationToken ct = default) => Task.CompletedTask;
-        public Task NotifySubstitutionConfirmedAsync(Guid tournamentId, SubstitutionConfirmedEventDto evt, CancellationToken ct = default) => Task.CompletedTask;
         public Task NotifySubstitutionCanceledAsync(Guid tournamentId, SubstitutionCanceledEventDto evt, CancellationToken ct = default) => Task.CompletedTask;
         public Task NotifyDraftCompletedAsync(Guid tournamentId, DraftCompletedEventDto evt, CancellationToken ct = default) => Task.CompletedTask;
     }

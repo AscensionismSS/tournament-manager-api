@@ -7,7 +7,7 @@ using MediatR;
 
 namespace Identity.Application.Features.Auth.RegisterWithInvitation;
 
-public class RegisterWithInvitationHandler : IRequestHandler<RegisterWithInvitationCommand, Result<AuthResponseDto>>
+public class RegisterWithInvitationHandler : IRequestHandler<RegisterWithInvitationCommand, Result<AuthSessionDto>>
 {
     private readonly IInvitationRepository _invitationRepository;
     private readonly IUserRepository _userRepository;
@@ -32,66 +32,72 @@ public class RegisterWithInvitationHandler : IRequestHandler<RegisterWithInvitat
         _rootOwnerService = rootOwnerService;
     }
 
-    public async Task<Result<AuthResponseDto>> Handle(RegisterWithInvitationCommand request, CancellationToken cancellationToken)
+    public async Task<Result<AuthSessionDto>> Handle(RegisterWithInvitationCommand request, CancellationToken cancellationToken)
     {
         var invitation = await _invitationRepository.GetByCodeAsync(request.Code.Trim(), cancellationToken);
         if (invitation is null)
         {
-            return Result.Failure<AuthResponseDto>("Convite não encontrado ou inválido.");
+            return Result.Failure<AuthSessionDto>("Convite não encontrado ou inválido.");
         }
 
         if (invitation.IsUsed)
         {
-            return Result.Failure<AuthResponseDto>("Este convite já foi utilizado.");
+            return Result.Failure<AuthSessionDto>("Este convite já foi utilizado.");
         }
 
         if (invitation.IsRevoked)
         {
-            return Result.Failure<AuthResponseDto>("Este convite foi desativado pelo administrador.");
+            return Result.Failure<AuthSessionDto>("Este convite foi desativado pelo administrador.");
         }
 
         if (invitation.IsExpired)
         {
-            return Result.Failure<AuthResponseDto>("Este convite expirou.");
+            return Result.Failure<AuthSessionDto>("Este convite expirou.");
         }
 
         if (string.IsNullOrWhiteSpace(request.Email) || !string.Equals(request.Email.Trim(), invitation.Email, StringComparison.OrdinalIgnoreCase))
         {
-            return Result.Failure<AuthResponseDto>("O email informado não corresponde ao email deste convite.");
+            return Result.Failure<AuthSessionDto>("O email informado não corresponde ao email deste convite.");
         }
 
-        if (string.IsNullOrWhiteSpace(request.DisplayName) || request.DisplayName.Trim().Length < 2)
+        var trimmedDisplayName = request.DisplayName?.Trim() ?? string.Empty;
+        if (trimmedDisplayName.Length < 2)
         {
-            return Result.Failure<AuthResponseDto>("O nome de usuário/login deve ter no mínimo 2 caracteres.");
+            return Result.Failure<AuthSessionDto>("O nome de usuário/login deve ter no mínimo 2 caracteres.");
         }
 
-        if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 6)
+        if (!System.Text.RegularExpressions.Regex.IsMatch(trimmedDisplayName, @"^[a-zA-Z0-9_-]+$"))
         {
-            return Result.Failure<AuthResponseDto>("A senha deve ter no mínimo 6 caracteres.");
+            return Result.Failure<AuthSessionDto>("O nick da plataforma pode conter apenas letras, números, '-' e '_', sem espaços ou caracteres especiais.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < AuthInputRules.PasswordMinLength)
+        {
+            return Result.Failure<AuthSessionDto>($"A senha deve ter no mínimo {AuthInputRules.PasswordMinLength} caracteres.");
         }
 
         bool emailExists = await _userRepository.ExistsByEmailAsync(invitation.Email, cancellationToken);
         if (emailExists)
         {
-            return Result.Failure<AuthResponseDto>("Já existe um usuário cadastrado com este e-mail.");
+            return Result.Failure<AuthSessionDto>("Já existe um usuário cadastrado com este e-mail.");
         }
 
-        bool displayNameExists = await _userRepository.ExistsByDisplayNameAsync(request.DisplayName.Trim(), cancellationToken);
+        bool displayNameExists = await _userRepository.ExistsByDisplayNameAsync(trimmedDisplayName, cancellationToken);
         if (displayNameExists)
         {
-            return Result.Failure<AuthResponseDto>($"O nome de usuário '{request.DisplayName}' já está em uso por outro jogador.");
+            return Result.Failure<AuthSessionDto>($"O nome de usuário '{trimmedDisplayName}' já está em uso por outro jogador.");
         }
 
         // SteamId é obrigatório no cadastro
         if (!request.SteamId.HasValue || !User.IsValidSteamId64(request.SteamId.Value))
         {
-            return Result.Failure<AuthResponseDto>("A vinculação da conta Steam é obrigatória para concluir o cadastro. Busque e selecione seu perfil Steam.");
+            return Result.Failure<AuthSessionDto>("A vinculação da conta Steam é obrigatória para concluir o cadastro. Busque e selecione seu perfil Steam.");
         }
 
         var existingSteamUser = await _userRepository.GetBySteamIdAsync(request.SteamId.Value, cancellationToken);
         if (existingSteamUser is not null)
         {
-            return Result.Failure<AuthResponseDto>("Esta conta Steam já está vinculada a outro jogador na plataforma.");
+            return Result.Failure<AuthSessionDto>("Esta conta Steam já está vinculada a outro jogador na plataforma.");
         }
 
         string passwordHash = _passwordHasher.HashPassword(request.Password);
@@ -99,7 +105,7 @@ public class RegisterWithInvitationHandler : IRequestHandler<RegisterWithInvitat
         var user = new User(
             invitation.Email,
             passwordHash,
-            request.DisplayName,
+            trimmedDisplayName,
             invitation.TargetRole
         );
 
@@ -122,7 +128,7 @@ public class RegisterWithInvitationHandler : IRequestHandler<RegisterWithInvitat
 
         var (token, expiresAtUtc) = _jwtTokenGenerator.GenerateToken(user);
 
-        return Result.Success(user.ToAuthResponseDto(
+        return Result.Success(user.ToAuthSessionDto(
             token,
             expiresAtUtc,
             isRootOwner: _rootOwnerService?.HasRootOwnerAuthority(user) == true));

@@ -13,17 +13,23 @@ public class ResetPasswordHandler : IRequestHandler<ResetPasswordCommand, Result
     private readonly IAccountRecoveryRepository _recoveryRepository;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IRootOwnerService? _rootOwnerService;
+    private readonly IUserAuthStateCache? _authStateCache;
+    private readonly IUserRealtimeNotifier? _userRealtimeNotifier;
 
     public ResetPasswordHandler(
         IUserRepository userRepository,
         IAccountRecoveryRepository recoveryRepository,
         IPasswordHasher passwordHasher,
-        IRootOwnerService? rootOwnerService = null)
+        IRootOwnerService? rootOwnerService = null,
+        IUserAuthStateCache? authStateCache = null,
+        IUserRealtimeNotifier? userRealtimeNotifier = null)
     {
         _userRepository = userRepository;
         _recoveryRepository = recoveryRepository;
         _passwordHasher = passwordHasher;
         _rootOwnerService = rootOwnerService;
+        _authStateCache = authStateCache;
+        _userRealtimeNotifier = userRealtimeNotifier;
     }
 
     public async Task<Result<RecoveryActionResponseDto>> Handle(
@@ -35,9 +41,9 @@ public class ResetPasswordHandler : IRequestHandler<ResetPasswordCommand, Result
             return Result.Failure<RecoveryActionResponseDto>("O token de recuperação é obrigatório.");
         }
 
-        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 6)
+        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < AuthInputRules.PasswordMinLength)
         {
-            return Result.Failure<RecoveryActionResponseDto>("A nova senha deve ter no mínimo 6 caracteres.");
+            return Result.Failure<RecoveryActionResponseDto>($"A nova senha deve ter no mínimo {AuthInputRules.PasswordMinLength} caracteres.");
         }
 
         if (request.NewPassword != request.ConfirmPassword)
@@ -60,14 +66,21 @@ public class ResetPasswordHandler : IRequestHandler<ResetPasswordCommand, Result
                     : "Link de redefinição de senha inválido ou expirado.");
         }
 
-        // Atualiza a senha com hash seguro PBKDF2
+        // Atualiza a senha com hash seguro PBKDF2 e revoga sessões JWT anteriores
         var newHash = _passwordHasher.HashPassword(request.NewPassword);
-        user.UpdatePassword(newHash);
+        user.UpdatePassword(newHash, revokeExistingSessions: true);
         await _userRepository.UpdateAsync(user, cancellationToken);
 
-        // Invalida o token para uso único
+        // Invalida o token para uso único e quaisquer outros tokens de reset pendentes
         recoveryToken.Consume(DateTime.UtcNow);
         await _recoveryRepository.UpdateAsync(recoveryToken, cancellationToken);
+        await _recoveryRepository.InvalidateActiveTokensAsync(user.Id, RecoveryTokenType.PasswordReset, cancellationToken);
+
+        _authStateCache?.Invalidate(user.Id);
+        if (_userRealtimeNotifier is not null)
+        {
+            await _userRealtimeNotifier.DisconnectUserAsync(user.Id, cancellationToken);
+        }
 
         return Result.Success(new RecoveryActionResponseDto("Senha redefinida com sucesso. Você já pode fazer login com sua nova senha."));
     }

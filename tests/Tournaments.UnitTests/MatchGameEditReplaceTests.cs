@@ -107,8 +107,8 @@ public class MatchGameEditReplaceTests
         Assert.Equal(MatchSeriesStatus.Completed, series.Status);
         Assert.Equal(teamA, series.WinnerTeamId);
 
-        // Edit Game 1 via Replay: Team B wins Game 1!
-        series.UpdateGameFromReplay(1, teamB, 2100, 10, 30, 999111, null);
+        // Edit Game 2 (last recorded game) via Replay: Team B wins Game 2!
+        series.UpdateGameFromReplay(2, teamB, 2100, 10, 30, 999111, null);
 
         Assert.Equal(1, series.ScoreTeamA);
         Assert.Equal(1, series.ScoreTeamB);
@@ -116,10 +116,10 @@ public class MatchGameEditReplaceTests
         Assert.Null(series.WinnerTeamId);
         Assert.Null(series.LoserTeamId);
 
-        // Edit Game 2 via Replay: Team B wins Game 2!
-        series.UpdateGameFromReplay(2, teamB, 2200, 8, 32, 999222, null);
+        // Record Game 3 via Replay: Team B wins Game 3 -> 1-2, Completed!
+        series.RecordGameReplay(teamB, 2200, 8, 32, 999222, null);
 
-        Assert.Equal(0, series.ScoreTeamA);
+        Assert.Equal(1, series.ScoreTeamA);
         Assert.Equal(2, series.ScoreTeamB);
         Assert.Equal(MatchSeriesStatus.Completed, series.Status);
         Assert.Equal(teamB, series.WinnerTeamId);
@@ -140,18 +140,18 @@ public class MatchGameEditReplaceTests
 
         Assert.Equal(MatchSeriesStatus.Completed, series.Status);
 
-        // Update Game 1 to Walkover for Team B
-        series.UpdateGameWalkover(1, teamB);
+        // Update Game 2 (last recorded game) to Walkover for Team B
+        series.UpdateGameWalkover(2, teamB);
 
         Assert.Equal(1, series.ScoreTeamA);
         Assert.Equal(1, series.ScoreTeamB);
         Assert.Equal(MatchSeriesStatus.InProgress, series.Status);
         Assert.Null(series.WinnerTeamId);
 
-        // Update Game 2 to Walkover for Team B
-        series.UpdateGameWalkover(2, teamB);
+        // Add Game 3 Walkover for Team B -> 1-2, Completed!
+        series.UpdateGameWalkover(3, teamB);
 
-        Assert.Equal(0, series.ScoreTeamA);
+        Assert.Equal(1, series.ScoreTeamA);
         Assert.Equal(2, series.ScoreTeamB);
         Assert.Equal(MatchSeriesStatus.Completed, series.Status);
         Assert.Equal(teamB, series.WinnerTeamId);
@@ -345,15 +345,15 @@ public class MatchGameEditReplaceTests
         var handler = new UploadMatchReplayHandler(matchRepo, draftRepo, tournamentRepo, mockParser, sender);
         using var dummyStream = new MemoryStream(new byte[1024]);
 
-        // Upload replay specifying gameNumber = 1 to replace Game 1
+        // Upload replay specifying gameNumber = 2 (last recorded game) to replace Game 2
         var result = await handler.Handle(
-            new UploadMatchReplayCommand(series.Id, dummyStream, "replace_game1.dem", null, 1),
+            new UploadMatchReplayCommand(series.Id, dummyStream, "replace_game2.dem", null, 2),
             CancellationToken.None);
 
         Assert.NotNull(result);
         Assert.Equal(777888999, result.DotaMatchId);
         Assert.Equal(teamB.Id, result.WinnerTeamId);
-        Assert.Equal(1, result.GameNumber);
+        Assert.Equal(2, result.GameNumber);
         Assert.Equal(1, result.ScoreTeamA);
         Assert.Equal(1, result.ScoreTeamB);
         Assert.Equal("InProgress", result.Status);
@@ -363,10 +363,10 @@ public class MatchGameEditReplaceTests
         Assert.Equal(MatchSeriesStatus.InProgress, updated.Status);
         Assert.Equal(1, updated.ScoreTeamA);
         Assert.Equal(1, updated.ScoreTeamB);
-        var game1 = updated.Games.First(g => g.GameNumber == 1);
-        Assert.Equal(teamB.Id, game1.WinnerTeamId);
-        Assert.Equal(777888999, game1.DotaMatchId);
-        Assert.Equal(10, game1.PlayerStats.Count);
+        var game2 = updated.Games.First(g => g.GameNumber == 2);
+        Assert.Equal(teamB.Id, game2.WinnerTeamId);
+        Assert.Equal(777888999, game2.DotaMatchId);
+        Assert.Equal(10, game2.PlayerStats.Count);
     }
 
     [Fact]
@@ -741,16 +741,17 @@ public class MatchGameEditReplaceTests
         Assert.Equal(1, series.ScoreTeamB);
         Assert.Null(series.WinnerTeamId);
 
-        // Edit Game 2: change Walkover to Replay for Team B -> 1-2, InProgress
-        series.UpdateGameFromReplay(2, teamB, 2200, 15, 35, 111002, null);
+        // Edit Game 2: change Walkover to Replay keeping the same winner (Team A) -> stays 2-1, InProgress
+        series.UpdateGameFromReplay(2, teamA, 2200, 35, 15, 111002, null);
         Assert.Equal(MatchSeriesStatus.InProgress, series.Status);
-        Assert.Equal(1, series.ScoreTeamA);
-        Assert.Equal(2, series.ScoreTeamB);
+        Assert.Equal(2, series.ScoreTeamA);
+        Assert.Equal(1, series.ScoreTeamB);
 
-        // Game 4: Walkover for Team B -> 1-3, Completed! Team B wins Bo5!
+        // Game 4 & Game 5: Walkover for Team B -> 2-3, Completed! Team B wins Bo5!
         series.UpdateGameWalkover(4, teamB);
+        series.UpdateGameWalkover(5, teamB);
         Assert.Equal(MatchSeriesStatus.Completed, series.Status);
-        Assert.Equal(1, series.ScoreTeamA);
+        Assert.Equal(2, series.ScoreTeamA);
         Assert.Equal(3, series.ScoreTeamB);
         Assert.Equal(teamB, series.WinnerTeamId);
         Assert.Equal(teamA, series.LoserTeamId);

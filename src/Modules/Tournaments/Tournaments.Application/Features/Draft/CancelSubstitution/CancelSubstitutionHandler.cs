@@ -38,6 +38,7 @@ public class CancelSubstitutionHandler : IRequestHandler<CancelSubstitutionComma
             session.TournamentId,
             new SubstitutionCanceledEventDto(session.Id, session.TournamentId, session.DraftVersion),
             cancellationToken);
+        await _notifier.NotifyDraftStateSnapshotAsync(session.TournamentId, snapshot, cancellationToken);
 
         return snapshot;
     }

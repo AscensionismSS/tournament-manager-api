@@ -13,23 +13,26 @@ public class RecordReplayResultHandler : IRequestHandler<RecordReplayResultComma
     private readonly ITournamentRepository? _tournamentRepository;
     private readonly IBracketProgressionService? _progressionService;
     private readonly ISystemSecuritySettingsRepository _securitySettingsRepository;
+    private readonly IUnitOfWork? _unitOfWork;
 
     public RecordReplayResultHandler(
         IMatchSeriesRepository matchRepository,
         ITournamentRepository? tournamentRepository = null,
         IBracketProgressionService? progressionService = null,
-        ISystemSecuritySettingsRepository? securitySettingsRepository = null)
+        ISystemSecuritySettingsRepository? securitySettingsRepository = null,
+        IUnitOfWork? unitOfWork = null)
     {
         _matchRepository = matchRepository;
         _tournamentRepository = tournamentRepository;
         _progressionService = progressionService;
         _securitySettingsRepository = securitySettingsRepository ?? new DefaultSystemSecuritySettingsRepository();
+        _unitOfWork = unitOfWork;
     }
 
     public RecordReplayResultHandler(
         IMatchSeriesRepository matchRepository,
         IBracketProgressionService progressionService)
-        : this(matchRepository, null, progressionService, null)
+        : this(matchRepository, null, progressionService, null, null)
     {
     }
 
@@ -114,56 +117,70 @@ public class RecordReplayResultHandler : IRequestHandler<RecordReplayResultComma
             }
         }
 
-        if (existingGame != null)
+        async Task PersistReplayAndProgressAsync(CancellationToken ct)
         {
-            if (wasCompleted && _progressionService != null)
+            if (existingGame != null)
             {
-                await _progressionService.UndoProgressionOnlyAsync(series, cancellationToken);
+                series.EnsureCanUpdateGameWinner(dto.GameNumber, dto.WinnerTeamId);
+
+                if (wasCompleted && _progressionService != null)
+                {
+                    await _progressionService.UndoProgressionOnlyAsync(series, ct);
+                }
+
+                series.UpdateGameFromReplay(
+                    dto.GameNumber,
+                    dto.WinnerTeamId,
+                    dto.DurationSeconds,
+                    dto.TeamAKills,
+                    dto.TeamBKills,
+                    dto.DotaMatchId,
+                    domainStats,
+                    dto.FirstPickTeamId,
+                    dto.TeamABanHeroIds,
+                    dto.TeamBBanHeroIds,
+                    dto.TeamARoshanKills,
+                    dto.TeamBRoshanKills,
+                    dto.TeamAAegisStolen,
+                    dto.TeamBAegisStolen
+                );
+            }
+            else
+            {
+                series.RecordGameReplay(
+                    dto.WinnerTeamId,
+                    dto.DurationSeconds,
+                    dto.TeamAKills,
+                    dto.TeamBKills,
+                    dto.DotaMatchId,
+                    domainStats,
+                    dto.FirstPickTeamId,
+                    dto.TeamABanHeroIds,
+                    dto.TeamBBanHeroIds,
+                    dto.GameNumber,
+                    dto.TeamARoshanKills,
+                    dto.TeamBRoshanKills,
+                    dto.TeamAAegisStolen,
+                    dto.TeamBAegisStolen
+                );
             }
 
-            series.UpdateGameFromReplay(
-                dto.GameNumber,
-                dto.WinnerTeamId,
-                dto.DurationSeconds,
-                dto.TeamAKills,
-                dto.TeamBKills,
-                dto.DotaMatchId,
-                domainStats,
-                dto.FirstPickTeamId,
-                dto.TeamABanHeroIds,
-                dto.TeamBBanHeroIds,
-                dto.TeamARoshanKills,
-                dto.TeamBRoshanKills,
-                dto.TeamAAegisStolen,
-                dto.TeamBAegisStolen
-            );
+            await _matchRepository.UpdateAsync(series, ct);
+
+            // Se a série foi concluída, avança o vencedor/perdedor para o próximo slot do mata-mata
+            if (_progressionService != null)
+            {
+                await _progressionService.ProgressBracketAsync(series, ct);
+            }
+        }
+
+        if (_unitOfWork != null)
+        {
+            await _unitOfWork.ExecuteInTransactionAsync(PersistReplayAndProgressAsync, cancellationToken);
         }
         else
         {
-            series.RecordGameReplay(
-                dto.WinnerTeamId,
-                dto.DurationSeconds,
-                dto.TeamAKills,
-                dto.TeamBKills,
-                dto.DotaMatchId,
-                domainStats,
-                dto.FirstPickTeamId,
-                dto.TeamABanHeroIds,
-                dto.TeamBBanHeroIds,
-                dto.GameNumber,
-                dto.TeamARoshanKills,
-                dto.TeamBRoshanKills,
-                dto.TeamAAegisStolen,
-                dto.TeamBAegisStolen
-            );
-        }
-
-        await _matchRepository.UpdateAsync(series, cancellationToken);
-
-        // Se a série foi concluída, avança o vencedor/perdedor para o próximo slot do mata-mata
-        if (_progressionService != null)
-        {
-            await _progressionService.ProgressBracketAsync(series, cancellationToken);
+            await PersistReplayAndProgressAsync(cancellationToken);
         }
     }
 }

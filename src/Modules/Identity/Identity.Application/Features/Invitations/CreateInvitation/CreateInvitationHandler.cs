@@ -67,20 +67,26 @@ public class CreateInvitationHandler : IRequestHandler<CreateInvitationCommand, 
         var existingPending = await _invitationRepository.GetPendingByEmailAsync(normalizedEmail, cancellationToken);
         if (existingPending is not null && !existingPending.IsExpired)
         {
-            return Result.Success(new InvitationDto(
-                existingPending.Id,
-                existingPending.Code,
-                EmailMasker.Mask(existingPending.Email),
-                existingPending.TargetRole.ToString(),
-                existingPending.CreatedByUserId,
-                existingPending.CreatedAtUtc,
-                existingPending.ExpiresAtUtc,
-                existingPending.IsUsed,
-                existingPending.UsedAtUtc,
-                existingPending.IsRevoked,
-                existingPending.RevokedAtUtc,
-                existingPending.ValidHours
-            ));
+            if (existingPending.TargetRole != request.TargetRole)
+            {
+                return Result.Failure<InvitationDto>("Já existe um convite pendente ativo para este e-mail.");
+            }
+
+            if (existingPending.TargetRole != UserRole.User && !_currentUserService.IsSuperAdmin)
+            {
+                return Result.Failure<InvitationDto>("Apenas o SuperAdmin pode acessar convites com privilégios administrativos.");
+            }
+
+            if (existingPending.TargetRole == UserRole.SuperAdmin)
+            {
+                var callerUser = await _userRepository.GetByIdAsync(_currentUserService.UserId.Value, cancellationToken);
+                if (_rootOwnerService is null || !_rootOwnerService.HasRootOwnerAuthority(callerUser))
+                {
+                    return Result.Failure<InvitationDto>("Apenas o proprietário raiz (AdminSeed) pode acessar convites de SuperAdmin.");
+                }
+            }
+
+            return Result.Success(existingPending.ToDto());
         }
 
         var invitation = new Invitation(
@@ -92,19 +98,6 @@ public class CreateInvitationHandler : IRequestHandler<CreateInvitationCommand, 
 
         await _invitationRepository.AddAsync(invitation, cancellationToken);
 
-        return Result.Success(new InvitationDto(
-            invitation.Id,
-            invitation.Code,
-            EmailMasker.Mask(invitation.Email),
-            invitation.TargetRole.ToString(),
-            invitation.CreatedByUserId,
-            invitation.CreatedAtUtc,
-            invitation.ExpiresAtUtc,
-            invitation.IsUsed,
-            invitation.UsedAtUtc,
-            invitation.IsRevoked,
-            invitation.RevokedAtUtc,
-            invitation.ValidHours
-        ));
+        return Result.Success(invitation.ToDto());
     }
 }

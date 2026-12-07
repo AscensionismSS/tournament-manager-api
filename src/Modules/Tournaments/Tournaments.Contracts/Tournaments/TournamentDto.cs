@@ -1,5 +1,3 @@
-using Tournaments.Contracts.Draft;
-
 namespace Tournaments.Contracts.Tournaments;
 
 public record TournamentDto(
@@ -23,7 +21,7 @@ public record TournamentDto(
     int Version = 1,
     DateTime? LastUpdatedAtUtc = null,
     int? RegisteredPlayerCount = null,
-    IReadOnlyList<DraftPlayerDto>? DraftPlayerPool = null,
+    IReadOnlyList<TournamentRegisteredPlayerDto>? DraftPlayerPool = null,
     int? MinRequiredPlayers = null,
     bool? CanStartDraft = null,
     bool? CanStartTournament = null,

@@ -266,9 +266,9 @@ public class RootOwnerProtectionTests
         var coLogin = await loginHandler.Handle(new LoginCommand(coAdmin.Email, password), CancellationToken.None);
 
         Assert.True(rootLogin.IsSuccess);
-        Assert.True(rootLogin.Value.IsRootOwner);
+        Assert.True(rootLogin.Value.User.IsRootOwner);
         Assert.True(coLogin.IsSuccess);
-        Assert.False(coLogin.Value.IsRootOwner);
+        Assert.False(coLogin.Value.User.IsRootOwner);
 
         var rootMe = await new GetCurrentUserHandler(userRepo, new FakeCurrentUserService(rootOwner.Id, rootOwner.Email, "SuperAdmin"), _rootOwnerService)
             .Handle(new GetCurrentUserQuery(), CancellationToken.None);
@@ -442,16 +442,19 @@ public class RootOwnerProtectionTests
             Assert.True(updatedDto!.MaintenanceMode);
             Assert.Equal("OwnerRoot", updatedDto.UpdatedBy);
 
-            // 3. Visitante anônimo vê manutenção/mensagem normalmente, mas sem auditoria (UpdatedBy/UpdatedAtUtc = null)
+            // 3. Visitante anônimo vê manutenção/mensagem no contrato público enxuto (sem UpdatedBy/UpdatedAtUtc no JSON)
             using (var anonGetResp = await client.GetAsync("/api/v1/system/security-settings"))
             {
                 Assert.Equal(HttpStatusCode.OK, anonGetResp.StatusCode);
-                var anonDto = await anonGetResp.Content.ReadFromJsonAsync<SystemSecuritySettingsDto>();
+                var rawAnonJson = await anonGetResp.Content.ReadAsStringAsync();
+                Assert.DoesNotContain("\"updatedBy\"", rawAnonJson, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("\"updatedAtUtc\"", rawAnonJson, StringComparison.OrdinalIgnoreCase);
+                var anonDto = System.Text.Json.JsonSerializer.Deserialize<PublicSecurityStatusDto>(
+                    rawAnonJson,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
                 Assert.NotNull(anonDto);
                 Assert.True(anonDto!.MaintenanceMode);
                 Assert.Equal("Manutenção de emergência", anonDto.Message);
-                Assert.Null(anonDto.UpdatedBy);
-                Assert.Null(anonDto.UpdatedAtUtc);
             }
 
             // 4. Outro SuperAdmin vê manutenção/travas normalmente, mas sem auditoria interna do Root Owner
@@ -587,7 +590,19 @@ public class RootOwnerProtectionTests
 
         var statusResult = await new UpdateMemberStatusHandler(userRepo, rootService, authStateCache: null, _rootOwnerService)
             .Handle(new UpdateMemberStatusCommand(player.Id, false, "Teste"), CancellationToken.None);
-        Assert.Equal("ga***@g***.com", statusResult.Value.Email);
+        Assert.True(statusResult.IsSuccess);
+        Assert.Equal(player.Id, statusResult.Value.UserId);
+        Assert.False(statusResult.Value.IsActive);
+        Assert.Equal("Teste", statusResult.Value.StatusReason);
+
+        var adminMembers = await new Identity.Application.Features.Members.GetAdminMembers.GetAdminMembersHandler(userRepo, _rootOwnerService)
+            .Handle(new Identity.Application.Features.Members.GetAdminMembers.GetAdminMembersQuery(), CancellationToken.None);
+        Assert.Equal("ga***@g***.com", adminMembers.Value.Single(m => m.UserId == player.Id).Email);
+        Assert.Equal("ro***@t***.local", adminMembers.Value.Single(m => m.UserId == rootOwner.Id).Email);
+
+        var adminMemberById = await new Identity.Application.Features.Members.GetAdminMemberById.GetAdminMemberByIdHandler(userRepo, _rootOwnerService)
+            .Handle(new Identity.Application.Features.Members.GetAdminMemberById.GetAdminMemberByIdQuery(player.Id), CancellationToken.None);
+        Assert.Equal("ga***@g***.com", adminMemberById.Value.Email);
 
         // 2. Convites: Create, Get, Validate e Revoke retornam e-mail mascarado enquanto banco preserva e-mail completo
         var createInvite = await new CreateInvitationHandler(inviteRepo, userRepo, coAdminService, _rootOwnerService)
@@ -599,18 +614,20 @@ public class RootOwnerProtectionTests
         Assert.NotNull(savedInvite);
         Assert.Equal("convidado.privado@outlook.com", savedInvite!.Email);
 
-        var getInvites = await new GetInvitationsHandler(inviteRepo)
+        var getInvites = await new GetInvitationsHandler(inviteRepo, coAdminService, userRepo, _rootOwnerService)
             .Handle(new GetInvitationsQuery(), CancellationToken.None);
         Assert.Equal("co***@o***.com", Assert.Single(getInvites).Email);
 
         var validateInvite = await new ValidateInvitationHandler(inviteRepo)
             .Handle(new ValidateInvitationQuery(createInvite.Value.Code), CancellationToken.None);
         Assert.True(validateInvite.Value.IsValid);
-        Assert.Equal("co***@o***.com", validateInvite.Value.Email);
+        Assert.Null(typeof(Identity.Contracts.Invitations.ValidateInvitationDto).GetProperty("Email"));
 
-        var revokeInvite = await new RevokeInvitationHandler(inviteRepo, coAdminService)
+        var revokeInvite = await new RevokeInvitationHandler(inviteRepo, coAdminService, userRepo, _rootOwnerService)
             .Handle(new RevokeInvitationCommand(createInvite.Value.Id), CancellationToken.None);
-        Assert.Equal("co***@o***.com", revokeInvite.Value.Email);
+        Assert.True(revokeInvite.IsSuccess);
+        Assert.Equal(createInvite.Value.Id, revokeInvite.Value.Id);
+        Assert.True(revokeInvite.Value.IsRevoked);
 
         // 3. Recovery Requests: retorna e-mail mascarado e bloqueia search-oracle por fragmento de e-mail
         var playerResetToken = new AccountRecoveryToken(player.Id, player.Email, RecoveryTokenType.PasswordReset, TimeSpan.FromHours(1));
@@ -623,11 +640,14 @@ public class RootOwnerProtectionTests
         var oracleAttempt = await recoveryHandler.Handle(new GetRecoveryRequestsQuery("segredo"), CancellationToken.None);
         Assert.Empty(oracleAttempt);
 
-        // 4. UnlockSteam: admin desbloqueando outro jogador recebe e-mail mascarado no DTO
+        // 4. UnlockSteam: retorna apenas SteamLinkStatusDto (sem expor e-mail no payload de desbloqueio)
         var unlockResult = await new UnlockSteamHandler(userRepo, rootService, userRealtimeNotifier: null, _rootOwnerService)
             .Handle(new UnlockSteamCommand(player.Id), CancellationToken.None);
         Assert.True(unlockResult.IsSuccess);
-        Assert.Equal("ga***@g***.com", unlockResult.Value.Email);
+        Assert.Equal(player.Id, unlockResult.Value.UserId);
+        Assert.False(unlockResult.Value.IsSteamLocked);
+        Assert.False(unlockResult.Value.IsSteamLinked);
+        Assert.Null(unlockResult.Value.SteamId);
     }
 
     private sealed class FakeCurrentUserService : ICurrentUserService
@@ -650,11 +670,9 @@ public class RootOwnerProtectionTests
     private sealed class NoOpNotifier : ITournamentRealtimeNotifier
     {
         public Task NotifyDraftStateSnapshotAsync(Guid tournamentId, DraftStateSnapshotDto snapshot, CancellationToken ct = default) => Task.CompletedTask;
-        public Task NotifyPlayerPickedAsync(Guid tournamentId, PlayerPickedEventDto evt, CancellationToken ct = default) => Task.CompletedTask;
         public Task NotifySubstitutionStartedAsync(Guid tournamentId, SubstitutionStartedEventDto evt, CancellationToken ct = default) => Task.CompletedTask;
-        public Task NotifySubstitutionConfirmedAsync(Guid tournamentId, SubstitutionConfirmedEventDto evt, CancellationToken ct = default) => Task.CompletedTask;
         public Task NotifySubstitutionCanceledAsync(Guid tournamentId, SubstitutionCanceledEventDto evt, CancellationToken ct = default) => Task.CompletedTask;
         public Task NotifyDraftCompletedAsync(Guid tournamentId, DraftCompletedEventDto evt, CancellationToken ct = default) => Task.CompletedTask;
-        public Task NotifySecuritySettingsChangedAsync(SystemSecuritySettingsDto settings, CancellationToken ct = default) => Task.CompletedTask;
+        public Task NotifySecuritySettingsChangedAsync(PublicSecurityStatusDto settings, CancellationToken ct = default) => Task.CompletedTask;
     }
 }

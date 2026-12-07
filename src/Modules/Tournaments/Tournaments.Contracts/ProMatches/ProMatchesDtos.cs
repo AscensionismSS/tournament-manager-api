@@ -3,7 +3,6 @@ namespace Tournaments.Contracts.ProMatches;
 public record ProMatchesOverviewDto(
     bool IsConfigured,
     DateTime FetchedAtUtc,
-    IReadOnlyList<ProMatchDto> LiveMatches,
     IReadOnlyList<ProTournamentGroupDto> Tournaments
 );
 
@@ -24,12 +23,6 @@ public record ProTournamentGroupDto(
 
 public record ProMatchDto(
     long MatchId,
-    long TournamentId,
-    string TournamentName,
-    string LeagueName,
-    string? LeagueLogoUrl,
-    string Tier,
-    string TierLabel,
     string Status,
     string Format,
     DateTime? ScheduledAtUtc,

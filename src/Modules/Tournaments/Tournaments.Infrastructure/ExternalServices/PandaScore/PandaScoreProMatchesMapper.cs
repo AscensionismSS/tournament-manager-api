@@ -17,7 +17,17 @@ public static class PandaScoreProMatchesMapper
         _ => tier.ToUpperInvariant()
     };
 
-    public static ProMatchDto? TryMapMatch(
+    internal sealed record MappedProMatch(
+        long TournamentId,
+        string TournamentName,
+        string LeagueName,
+        string? LeagueLogoUrl,
+        string Tier,
+        string TierLabel,
+        ProMatchDto Match
+    );
+
+    internal static MappedProMatch? TryMapMatch(
         PandaScoreMatch match,
         bool isLive,
         IReadOnlyDictionary<long, string> knownTournamentTiers)
@@ -52,14 +62,8 @@ public static class PandaScoreProMatchesMapper
         var leagueName = string.IsNullOrWhiteSpace(match.League?.Name) ? "Dota 2 Pro" : match.League.Name.Trim();
         var tournamentName = BuildTournamentDisplayName(match.League?.Name, match.Serie?.FullName, match.Tournament?.Name);
 
-        return new ProMatchDto(
+        var dto = new ProMatchDto(
             MatchId: match.Id,
-            TournamentId: tournamentId,
-            TournamentName: tournamentName,
-            LeagueName: leagueName,
-            LeagueLogoUrl: SanitizeHttpUrl(match.League?.ImageUrl),
-            Tier: resolvedTier,
-            TierLabel: GetTierLabel(resolvedTier),
             Status: isLive ? "Live" : "Upcoming",
             Format: FormatMatchSeries(match.MatchType, match.NumberOfGames),
             ScheduledAtUtc: match.BeginAt ?? match.ScheduledAt,
@@ -68,6 +72,16 @@ public static class PandaScoreProMatchesMapper
             ScoreTeamA: ResolveTeamScore(match.Results, opponentA?.Id),
             ScoreTeamB: ResolveTeamScore(match.Results, opponentB?.Id),
             Streams: ExtractSupportedStreams(match.StreamsList)
+        );
+
+        return new MappedProMatch(
+            TournamentId: tournamentId,
+            TournamentName: tournamentName,
+            LeagueName: leagueName,
+            LeagueLogoUrl: SanitizeHttpUrl(match.League?.ImageUrl),
+            Tier: resolvedTier,
+            TierLabel: GetTierLabel(resolvedTier),
+            Match: dto
         );
     }
 
@@ -86,10 +100,10 @@ public static class PandaScoreProMatchesMapper
         return lookup;
     }
 
-    public static IReadOnlyList<ProTournamentGroupDto> BuildTournamentGroups(
+    internal static IReadOnlyList<ProTournamentGroupDto> BuildTournamentGroups(
         IReadOnlyList<PandaScoreTournament> runningTournaments,
-        IReadOnlyList<ProMatchDto> liveMatches,
-        IReadOnlyList<ProMatchDto> upcomingMatches)
+        IReadOnlyList<MappedProMatch> liveMatches,
+        IReadOnlyList<MappedProMatch> upcomingMatches)
     {
         var tournamentMap = new Dictionary<long, TournamentAccumulator>();
 
@@ -114,10 +128,10 @@ public static class PandaScoreProMatchesMapper
         }
 
         foreach (var match in liveMatches)
-            GetOrCreateAccumulator(tournamentMap, match).LiveMatches.Add(match);
+            GetOrCreateAccumulator(tournamentMap, match).LiveMatches.Add(match.Match);
 
         foreach (var match in upcomingMatches)
-            GetOrCreateAccumulator(tournamentMap, match).UpcomingMatches.Add(match);
+            GetOrCreateAccumulator(tournamentMap, match).UpcomingMatches.Add(match.Match);
 
         return tournamentMap.Values
             .Select(acc => new ProTournamentGroupDto(
@@ -178,7 +192,7 @@ public static class PandaScoreProMatchesMapper
 
     private static TournamentAccumulator GetOrCreateAccumulator(
         Dictionary<long, TournamentAccumulator> map,
-        ProMatchDto match)
+        MappedProMatch match)
     {
         if (!map.TryGetValue(match.TournamentId, out var acc))
         {

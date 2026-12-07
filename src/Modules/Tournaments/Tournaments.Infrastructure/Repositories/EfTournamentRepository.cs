@@ -27,6 +27,19 @@ public class EfTournamentRepository : ITournamentRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Tournament>> GetByIdsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken = default)
+    {
+        if (ids.Count == 0)
+            return Array.Empty<Tournament>();
+
+        return await _dbContext.Tournaments
+            .AsNoTracking()
+            .Where(t => ids.Contains(t.Id))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task AddAsync(Tournament tournament, CancellationToken cancellationToken = default)
     {
         await _dbContext.Tournaments.AddAsync(tournament, cancellationToken);
@@ -42,22 +55,7 @@ public class EfTournamentRepository : ITournamentRepository
             _dbContext.Tournaments.Attach(tournament);
         }
 
-        try
-        {
-            await _dbContext.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateConcurrencyException ex)
-        {
-            foreach (var dbEntry in ex.Entries)
-            {
-                var databaseValues = await dbEntry.GetDatabaseValuesAsync(cancellationToken);
-                if (databaseValues != null)
-                {
-                    dbEntry.OriginalValues.SetValues(databaseValues);
-                }
-            }
-            await _dbContext.SaveChangesAsync(cancellationToken);
-        }
+        await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
     public async Task DeleteAsync(Tournament tournament, CancellationToken cancellationToken = default)

@@ -6,6 +6,7 @@ public interface IPasswordHasher
 {
     string HashPassword(string plainPassword);
     bool VerifyPassword(string plainPassword, string passwordHash);
+    bool NeedsRehash(string passwordHash) => false;
 }
 
 public interface IJwtTokenGenerator
@@ -29,7 +30,11 @@ public interface ICurrentUserService
     bool IsTournamentAdmin { get; }
 }
 
-public record UserAuthSnapshot(bool Exists, bool IsActive, string Role);
+public record UserAuthSnapshot(
+    bool Exists,
+    bool IsActive,
+    string Role,
+    DateTime? PasswordChangedAtUtc = null);
 
 public interface IUserAuthStateCache
 {

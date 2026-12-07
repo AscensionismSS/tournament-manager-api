@@ -38,7 +38,14 @@ public class GetMembersHandler : IRequestHandler<GetMembersQuery, Result<IReadOn
                 : query.Where(u => !u.SteamId.HasValue || u.SteamId.Value == 0);
         }
 
-        if (request.IsActive.HasValue)
+        bool isAdminCaller = _currentUserService?.IsTournamentAdmin == true || _currentUserService?.IsSuperAdmin == true;
+        Guid? callerUserId = _currentUserService?.IsAuthenticated == true ? _currentUserService.UserId : null;
+
+        if (!isAdminCaller)
+        {
+            query = query.Where(u => u.IsActive);
+        }
+        else if (request.IsActive.HasValue)
         {
             query = query.Where(u => u.IsActive == request.IsActive.Value);
         }
@@ -61,9 +68,6 @@ public class GetMembersHandler : IRequestHandler<GetMembersQuery, Result<IReadOn
                 (u.PreferredRole.HasValue && u.PreferredRole.Value.ToString().Equals(roleFilter, StringComparison.OrdinalIgnoreCase))
             );
         }
-
-        bool isAdminCaller = _currentUserService?.IsTournamentAdmin == true || _currentUserService?.IsSuperAdmin == true;
-        Guid? callerUserId = _currentUserService?.IsAuthenticated == true ? _currentUserService.UserId : null;
 
         // Ordena por RankTier decrescente (jogadores de rank maior primeiro) e depois por DisplayName
         var ordered = query

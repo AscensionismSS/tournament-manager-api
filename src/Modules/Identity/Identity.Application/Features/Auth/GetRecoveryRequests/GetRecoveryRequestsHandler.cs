@@ -73,7 +73,6 @@ public class GetRecoveryRequestsHandler : IRequestHandler<GetRecoveryRequestsQue
                 var personaName = matchedUser?.DotaPersonaName?.ToLowerInvariant() ?? "";
                 return userName.Contains(search)
                     || personaName.Contains(search)
-                    || t.Token.ToLowerInvariant().Contains(search)
                     || t.Type.ToString().ToLowerInvariant().Contains(search);
             });
         }
@@ -82,13 +81,6 @@ public class GetRecoveryRequestsHandler : IRequestHandler<GetRecoveryRequestsQue
             .OrderByDescending(t => t.CreatedAtUtc)
             .Select(t =>
             {
-                var actionUrl = t.Type switch
-                {
-                    RecoveryTokenType.PasswordReset => $"/reset-password?token={t.Token}",
-                    RecoveryTokenType.LoginRecovery => $"/recover-login?token={t.Token}",
-                    _ => $"/admin/steam-requests/{t.Id}"
-                };
-
                 userDict.TryGetValue(t.UserId, out var matchedUser);
 
                 return new RecoveryRequestAdminDto(
@@ -96,13 +88,11 @@ public class GetRecoveryRequestsHandler : IRequestHandler<GetRecoveryRequestsQue
                     t.UserId,
                     EmailMasker.Mask(t.Email),
                     matchedUser?.DisplayName,
-                    t.Token,
                     t.Type.ToString(),
                     t.CreatedAtUtc,
                     t.ExpiresAtUtc,
                     t.IsUsed,
                     t.UsedAtUtc,
-                    actionUrl,
                     matchedUser?.DotaAvatarUrl,
                     matchedUser?.SteamId?.ToString(),
                     matchedUser?.DotaPersonaName

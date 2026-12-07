@@ -5,25 +5,24 @@ using Tournaments.Domain.Repositories;
 
 namespace Tournaments.Application.Features.Matches.GetTournamentMatches;
 
-// O Handler é o cozinheiro: ele recebe a Query, vai no repositório do banco,
-// pega as partidas e converte para DTO usando o MatchMapper que preservamos!
-public class GetTournamentMatchesHandler : IRequestHandler<GetTournamentMatchesQuery, IReadOnlyList<MatchSeriesDto>>
+public class GetTournamentMatchesHandler : IRequestHandler<GetTournamentMatchesQuery, IReadOnlyList<MatchSeriesSummaryDto>>
 {
     private readonly IMatchSeriesRepository _matchRepository;
+    private readonly ITournamentRepository? _tournamentRepository;
 
-    public GetTournamentMatchesHandler(IMatchSeriesRepository matchRepository)
+    public GetTournamentMatchesHandler(
+        IMatchSeriesRepository matchRepository,
+        ITournamentRepository? tournamentRepository = null)
     {
         _matchRepository = matchRepository;
+        _tournamentRepository = tournamentRepository;
     }
 
-    public async Task<IReadOnlyList<MatchSeriesDto>> Handle(
+    public async Task<IReadOnlyList<MatchSeriesSummaryDto>> Handle(
         GetTournamentMatchesQuery request,
         CancellationToken cancellationToken)
     {
-        // 1. Busca todas as partidas daquele torneio no banco
         var matches = await _matchRepository.GetByTournamentIdAsync(request.TournamentId, cancellationToken);
-
-        // 2. Transforma as entidades do banco em DTOs prontos para a tela
-        return matches.Select(m => m.ToDto()).ToList();
+        return matches.Select(m => m.ToSummaryDto()).ToList();
     }
 }

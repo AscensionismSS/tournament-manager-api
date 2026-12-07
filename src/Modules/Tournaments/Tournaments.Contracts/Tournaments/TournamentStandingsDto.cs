@@ -20,10 +20,5 @@ public record TeamStandingDto(
 );
 
 public record TournamentStandingsDto(
-    Guid TournamentId,
-    string TournamentName,
-    string Status,
-    int Version,
-    DateTime LastUpdatedAtUtc,
     IReadOnlyList<TeamStandingDto> Standings
 );

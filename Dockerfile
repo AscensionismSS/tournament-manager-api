@@ -67,17 +67,16 @@ RUN chmod +x /app/tools/ParseGoDota/parsegodota
 RUN mkdir -p /app/wwwroot/uploads/banners /app/tools/ParseGoDota/runs \
     && chown -R $APP_UID:$APP_UID /app
 
-# Configurações de ambiente para execução em contêiner
-ENV ASPNETCORE_URLS=http://+:8080 \
-    ASPNETCORE_ENVIRONMENT=Production \
+# Configurações de ambiente para execução em contêiner (Render injeta PORT; padrão local 8080)
+ENV ASPNETCORE_ENVIRONMENT=Production \
     DOTNET_RUNNING_IN_CONTAINER=true \
     ReplayParser__ExecutablePath=/app/tools/ParseGoDota/parsegodota
 
 EXPOSE 8080
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
-  CMD curl -f http://localhost:8080/healthz || exit 1
+  CMD sh -c 'curl -f "http://localhost:${PORT:-8080}/healthz" || exit 1'
 
 USER $APP_UID
 
-ENTRYPOINT ["dotnet", "TournamentCreator.WebApi.dll"]
+ENTRYPOINT ["sh", "-c", "exec dotnet TournamentCreator.WebApi.dll --urls \"http://+:${PORT:-8080}\""]

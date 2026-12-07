@@ -36,9 +36,9 @@ public class RejectSteamUnlockHandler : IRequestHandler<RejectSteamUnlockCommand
         }
 
         var adminUser = await _userRepository.GetByIdAsync(_currentUserService.UserId.Value, cancellationToken);
-        if (adminUser is null || (adminUser.Role != UserRole.SuperAdmin && adminUser.Role != UserRole.TournamentAdmin))
+        if (adminUser is null || adminUser.Role != UserRole.SuperAdmin)
         {
-            return Result.Failure<RecoveryActionResponseDto>("Apenas administradores podem recusar solicitações de troca de Steam.");
+            return Result.Failure<RecoveryActionResponseDto>("Apenas o SuperAdmin pode recusar solicitações de troca de Steam.");
         }
 
         var token = await _recoveryRepository.GetByIdAsync(request.RequestId, cancellationToken);

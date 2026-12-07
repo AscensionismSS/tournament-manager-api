@@ -8,4 +8,4 @@ namespace Identity.Application.Features.Auth.UpdateRoles;
 public record UpdateUserRolesCommand(
     IReadOnlyList<DotaRole> Roles,
     DotaRole? PreferredRole = null
-) : IRequest<Result<UserDto>>;
+) : IRequest<Result<UserRolesDto>>;

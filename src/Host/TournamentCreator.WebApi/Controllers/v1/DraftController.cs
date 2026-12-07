@@ -28,6 +28,7 @@ namespace TournamentCreator.WebApi.Controllers.v1;
 
 [ApiController]
 [ApiVersion("1.0")]
+[Authorize]
 [Route("api/v{version:apiVersion}/draft")]
 public class DraftController : ControllerBase
 {
@@ -35,10 +36,12 @@ public class DraftController : ControllerBase
 
     public DraftController(ISender sender) => _sender = sender;
 
-    [AllowAnonymous]
     [HttpGet("{draftSessionId:guid}")]
-    public async Task<ActionResult<DraftStateSnapshotDto>> GetSnapshot(Guid draftSessionId, CancellationToken ct) =>
-        Ok(await _sender.Send(new GetDraftSnapshotQuery(draftSessionId), ct));
+    public async Task<ActionResult<DraftStateSnapshotDto>> GetSnapshot(Guid draftSessionId, CancellationToken ct)
+    {
+        var (_, isAdmin) = GetActingUserContext();
+        return Ok(await _sender.Send(new GetDraftSnapshotQuery(draftSessionId, isAdmin), ct));
+    }
 
     [Authorize]
     [HttpPost("{draftSessionId:guid}/pool")]

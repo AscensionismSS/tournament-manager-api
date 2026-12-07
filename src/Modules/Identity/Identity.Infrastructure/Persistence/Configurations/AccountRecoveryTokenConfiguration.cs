@@ -1,4 +1,5 @@
 using Identity.Domain.Entities;
+using Identity.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -6,6 +7,17 @@ namespace Identity.Infrastructure.Persistence.Configurations;
 
 public class AccountRecoveryTokenConfiguration : IEntityTypeConfiguration<AccountRecoveryToken>
 {
+    private readonly byte[]? _encryptionKey;
+
+    public AccountRecoveryTokenConfiguration() : this(null)
+    {
+    }
+
+    public AccountRecoveryTokenConfiguration(byte[]? encryptionKey)
+    {
+        _encryptionKey = encryptionKey;
+    }
+
     public void Configure(EntityTypeBuilder<AccountRecoveryToken> builder)
     {
         builder.ToTable("AccountRecoveryTokens");
@@ -19,9 +31,17 @@ public class AccountRecoveryTokenConfiguration : IEntityTypeConfiguration<Accoun
             .IsRequired()
             .HasMaxLength(256);
 
-        builder.Property(t => t.Token)
+        var tokenProperty = builder.Property(t => t.Token)
             .IsRequired()
-            .HasMaxLength(64);
+            .HasMaxLength(512);
+
+        if (_encryptionKey is not null)
+        {
+            var key = _encryptionKey;
+            tokenProperty.HasConversion(
+                v => TokenProtectionHelper.Protect(v, key),
+                v => TokenProtectionHelper.Unprotect(v, key));
+        }
 
         builder.HasIndex(t => t.Token)
             .IsUnique();

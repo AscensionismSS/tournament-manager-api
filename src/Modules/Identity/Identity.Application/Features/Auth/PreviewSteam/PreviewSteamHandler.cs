@@ -31,17 +31,23 @@ public class PreviewSteamHandler : IRequestHandler<PreviewSteamQuery, Result<Ste
             return Result.Failure<SteamPreviewDto>("Informe o SteamID ou o link do perfil da Steam.");
         }
 
-        ulong steamId = await _openDotaProfileService.ResolveSteamIdAsync(request.IdentifierOrUrl.Trim(), cancellationToken);
+        var trimmedIdentifier = request.IdentifierOrUrl.Trim();
+        if (trimmedIdentifier.Length > 256)
+        {
+            return Result.Failure<SteamPreviewDto>("Identificador Steam excede o tamanho máximo permitido.");
+        }
+
+        ulong steamId = await _openDotaProfileService.ResolveSteamIdAsync(trimmedIdentifier, cancellationToken);
         if (!Domain.Entities.User.IsValidSteamId64(steamId))
         {
             return Result.Failure<SteamPreviewDto>("SteamID ou Perfil Steam não encontrado ou inválido. Use o link do seu perfil (ex: https://steamcommunity.com/id/seu_nick ou https://steamcommunity.com/profiles/76561198000000001) ou seu SteamID numérico.");
         }
 
-        // Verifica se já está em uso por outro usuário
+        // Verifica se já está em uso por outro usuário (sem vazar DisplayName/login para terceiros)
         var existingUser = await _userRepository.GetBySteamIdAsync(steamId, cancellationToken);
         bool isAlreadyInUse = existingUser is not null && existingUser.Id != _currentUserService.UserId;
         string? inUseMessage = isAlreadyInUse
-            ? $"Esta conta Steam já está vinculada ao usuário '{existingUser?.DisplayName}'."
+            ? "Esta conta Steam já está vinculada a outro jogador na plataforma."
             : null;
 
         var profile = await _openDotaProfileService.FetchProfileAsync(steamId, cancellationToken);
@@ -52,14 +58,13 @@ public class PreviewSteamHandler : IRequestHandler<PreviewSteamQuery, Result<Ste
         int? leaderboardRank = profile?.LeaderboardRank;
 
         var dto = new SteamPreviewDto(
-            steamId,
+            steamId.ToString(),
             personaName,
             avatarUrl,
             rankTier,
             leaderboardRank,
             isAlreadyInUse,
             inUseMessage,
-            SteamIdString: steamId.ToString(),
             ProfileUrl: $"https://steamcommunity.com/profiles/{steamId}"
         );
 

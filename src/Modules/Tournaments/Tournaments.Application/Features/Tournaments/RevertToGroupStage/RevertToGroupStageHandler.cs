@@ -6,21 +6,27 @@ using Tournaments.Domain.Repositories;
 
 namespace Tournaments.Application.Features.Tournaments.RevertToGroupStage;
 
-public class RevertToGroupStageHandler : IRequestHandler<RevertToGroupStageCommand, TournamentDto>
+public class RevertToGroupStageHandler : IRequestHandler<RevertToGroupStageCommand, TournamentStatusUpdatedDto>
 {
     private readonly ITournamentRepository _tournamentRepository;
     private readonly IMatchSeriesRepository _matchRepository;
+    private readonly ISystemSecuritySettingsRepository _securitySettingsRepository;
 
     public RevertToGroupStageHandler(
         ITournamentRepository tournamentRepository,
-        IMatchSeriesRepository matchRepository)
+        IMatchSeriesRepository matchRepository,
+        ISystemSecuritySettingsRepository? securitySettingsRepository = null)
     {
         _tournamentRepository = tournamentRepository;
         _matchRepository = matchRepository;
+        _securitySettingsRepository = securitySettingsRepository ?? new DefaultSystemSecuritySettingsRepository();
     }
 
-    public async Task<TournamentDto> Handle(RevertToGroupStageCommand request, CancellationToken cancellationToken)
+    public async Task<TournamentStatusUpdatedDto> Handle(RevertToGroupStageCommand request, CancellationToken cancellationToken)
     {
+        var securitySettings = await _securitySettingsRepository.GetAsync(cancellationToken);
+        securitySettings.EnsureResultSubmissionAllowed();
+
         var tournament = await _tournamentRepository.GetByIdAsync(request.TournamentId, cancellationToken)
             ?? throw new DomainException($"Torneio '{request.TournamentId}' não encontrado.");
 
@@ -54,6 +60,6 @@ public class RevertToGroupStageHandler : IRequestHandler<RevertToGroupStageComma
         tournament.RevertToGroupStage();
         await _tournamentRepository.UpdateAsync(tournament, cancellationToken);
 
-        return TournamentMapper.ToDto(tournament);
+        return tournament.ToStatusUpdatedDto();
     }
 }

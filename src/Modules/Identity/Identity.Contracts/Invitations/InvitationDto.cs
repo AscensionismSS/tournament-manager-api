@@ -14,3 +14,12 @@ public record InvitationDto(
     DateTime? RevokedAtUtc = null,
     int? ValidHours = null
 );
+
+/// <summary>
+/// Contrato enxuto (Context-Specific DTO) retornado exclusivamente ao revogar/desativar um convite.
+/// </summary>
+public record InvitationRevokedDto(
+    Guid Id,
+    bool IsRevoked,
+    DateTime? RevokedAtUtc
+);

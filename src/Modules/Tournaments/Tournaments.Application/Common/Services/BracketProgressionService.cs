@@ -13,113 +13,161 @@ public class BracketProgressionService : IBracketProgressionService
     private readonly ITournamentRepository _tournamentRepository;
     private readonly IMatchSeriesRepository _matchRepository;
     private readonly ITournamentRealtimeNotifier? _notifier;
+    private readonly IUnitOfWork? _unitOfWork;
 
     public BracketProgressionService(
         ITournamentRepository tournamentRepository,
         IMatchSeriesRepository matchRepository,
-        ITournamentRealtimeNotifier? notifier = null)
+        ITournamentRealtimeNotifier? notifier = null,
+        IUnitOfWork? unitOfWork = null)
     {
         _tournamentRepository = tournamentRepository;
         _matchRepository = matchRepository;
         _notifier = notifier;
+        _unitOfWork = unitOfWork;
     }
+
+    private Task ExecuteAtomicAsync(Func<CancellationToken, Task> operation, CancellationToken ct) =>
+        _unitOfWork is not null ? _unitOfWork.ExecuteInTransactionAsync(operation, ct) : operation(ct);
 
     public async Task ProgressBracketAsync(MatchSeries completedSeries, CancellationToken cancellationToken = default)
     {
-        var tournament = await _tournamentRepository.GetByIdAsync(completedSeries.TournamentId, cancellationToken);
-        if (tournament == null) return;
+        TournamentWebhookEventDto? pendingWebhook = null;
 
-        if (completedSeries.Status != MatchSeriesStatus.Completed || !completedSeries.WinnerTeamId.HasValue)
+        await ExecuteAtomicAsync(async ct =>
         {
-            tournament.Touch();
-            await _tournamentRepository.UpdateAsync(tournament, cancellationToken);
-            var gameMsg = $"Novo mapa registrado em {completedSeries.TeamAName ?? "Time A"} vs {completedSeries.TeamBName ?? "Time B"} ({completedSeries.ScoreTeamA}x{completedSeries.ScoreTeamB}).";
-            await EmitWebhookAsync(tournament, "MatchGameRecorded", gameMsg, completedSeries.Id, completedSeries.SlotCode, null, cancellationToken);
-            return;
-        }
+            var tournament = await _tournamentRepository.GetByIdAsync(completedSeries.TournamentId, ct);
+            if (tournament == null) return;
 
-        var winnerId = completedSeries.WinnerTeamId.Value;
-        var winnerName = (winnerId == completedSeries.TeamAId ? completedSeries.TeamAName : completedSeries.TeamBName) ?? "Vencedor";
-        var defeatedName = (winnerId == completedSeries.TeamAId ? completedSeries.TeamBName : completedSeries.TeamAName) ?? "Adversário";
-
-        var currentSlot = tournament.BracketSlots.FirstOrDefault(s => s.Code.Equals(completedSeries.SlotCode, StringComparison.OrdinalIgnoreCase));
-        if (currentSlot == null)
-        {
-            // Partida de fase de grupos não possui progressão topológica de bracket, mas atualiza a versão da tabela
-            tournament.Touch();
-            await _tournamentRepository.UpdateAsync(tournament, cancellationToken);
-            var groupMsg = $"Partida de grupo encerrada: {winnerName} venceu {defeatedName} ({completedSeries.ScoreTeamA}x{completedSeries.ScoreTeamB})!";
-            await EmitWebhookAsync(tournament, "GroupMatchCompleted", groupMsg, completedSeries.Id, completedSeries.SlotCode, winnerName, cancellationToken);
-            return;
-        }
-
-        // Se for a Grande Final (GF), coroa o campeão!
-        if (currentSlot.Stage == BracketStage.GrandFinal || currentSlot.Code.Equals("GF", StringComparison.OrdinalIgnoreCase))
-        {
-            tournament.CrownChampion(winnerId, winnerName);
-            await _tournamentRepository.UpdateAsync(tournament, cancellationToken);
-            var champMsg = $"👑 {winnerName} venceu a Grande Final e é o Campeão de '{tournament.Name}'!";
-            await EmitWebhookAsync(tournament, "TournamentCompleted", champMsg, completedSeries.Id, completedSeries.SlotCode, winnerName, cancellationToken);
-            return;
-        }
-
-        var allMatches = await _matchRepository.GetByTournamentIdAsync(completedSeries.TournamentId, cancellationToken);
-
-        // 1. Promove o vencedor para WinnerTargetSlotCode
-        if (!string.IsNullOrEmpty(currentSlot.WinnerTargetSlotCode))
-        {
-            var targetSlot = tournament.BracketSlots.FirstOrDefault(s => s.Code.Equals(currentSlot.WinnerTargetSlotCode, StringComparison.OrdinalIgnoreCase));
-            var targetMatch = allMatches.FirstOrDefault(m => m.SlotCode.Equals(currentSlot.WinnerTargetSlotCode, StringComparison.OrdinalIgnoreCase));
-
-            if (targetSlot != null && targetMatch != null)
+            if (completedSeries.Status != MatchSeriesStatus.Completed || !completedSeries.WinnerTeamId.HasValue)
             {
-                if (targetSlot.TeamASource.Equals($"Winner({currentSlot.Code})", StringComparison.OrdinalIgnoreCase))
-                {
-                    targetMatch.AssignTeamA(winnerId, winnerName ?? string.Empty);
-                }
-                else if (targetSlot.TeamBSource.Equals($"Winner({currentSlot.Code})", StringComparison.OrdinalIgnoreCase))
-                {
-                    targetMatch.AssignTeamB(winnerId, winnerName ?? string.Empty);
-                }
-
-                await _matchRepository.UpdateAsync(targetMatch, cancellationToken);
+                tournament.Touch();
+                await _tournamentRepository.UpdateAsync(tournament, ct);
+                var gameMsg = $"Novo mapa registrado em {completedSeries.TeamAName ?? "Time A"} vs {completedSeries.TeamBName ?? "Time B"} ({completedSeries.ScoreTeamA}x{completedSeries.ScoreTeamB}).";
+                pendingWebhook = BuildWebhookDto(tournament, "MatchGameRecorded", gameMsg, completedSeries.Id, completedSeries.SlotCode, null);
+                return;
             }
-        }
 
-        // 2. Desce o perdedor para LoserTargetSlotCode (se houver)
-        if (!string.IsNullOrEmpty(currentSlot.LoserTargetSlotCode) && completedSeries.LoserTeamId.HasValue)
-        {
-            var loserId = completedSeries.LoserTeamId.Value;
-            var loserName = loserId == completedSeries.TeamAId ? completedSeries.TeamAName : completedSeries.TeamBName;
+            var winnerId = completedSeries.WinnerTeamId.Value;
+            var winnerName = (winnerId == completedSeries.TeamAId ? completedSeries.TeamAName : completedSeries.TeamBName) ?? "Vencedor";
+            var defeatedName = (winnerId == completedSeries.TeamAId ? completedSeries.TeamBName : completedSeries.TeamAName) ?? "Adversário";
 
-            var targetSlot = tournament.BracketSlots.FirstOrDefault(s => s.Code.Equals(currentSlot.LoserTargetSlotCode, StringComparison.OrdinalIgnoreCase));
-            var targetMatch = allMatches.FirstOrDefault(m => m.SlotCode.Equals(currentSlot.LoserTargetSlotCode, StringComparison.OrdinalIgnoreCase));
-
-            if (targetSlot != null && targetMatch != null)
+            var currentSlot = tournament.BracketSlots.FirstOrDefault(s => s.Code.Equals(completedSeries.SlotCode, StringComparison.OrdinalIgnoreCase));
+            if (currentSlot == null)
             {
-                if (targetSlot.TeamASource.Equals($"Loser({currentSlot.Code})", StringComparison.OrdinalIgnoreCase))
-                {
-                    targetMatch.AssignTeamA(loserId, loserName ?? string.Empty);
-                }
-                else if (targetSlot.TeamBSource.Equals($"Loser({currentSlot.Code})", StringComparison.OrdinalIgnoreCase))
-                {
-                    targetMatch.AssignTeamB(loserId, loserName ?? string.Empty);
-                }
-
-                await _matchRepository.UpdateAsync(targetMatch, cancellationToken);
+                // Partida de fase de grupos não possui progressão topológica de bracket, mas atualiza a versão da tabela
+                tournament.Touch();
+                await _tournamentRepository.UpdateAsync(tournament, ct);
+                var groupMsg = $"Partida de grupo encerrada: {winnerName} venceu {defeatedName} ({completedSeries.ScoreTeamA}x{completedSeries.ScoreTeamB})!";
+                pendingWebhook = BuildWebhookDto(tournament, "GroupMatchCompleted", groupMsg, completedSeries.Id, completedSeries.SlotCode, winnerName);
+                return;
             }
-        }
 
-        tournament.Touch();
-        await _tournamentRepository.UpdateAsync(tournament, cancellationToken);
-        var bracketMsg = $"Partida {completedSeries.SlotCode} encerrada: {winnerName} venceu {defeatedName} ({completedSeries.ScoreTeamA}x{completedSeries.ScoreTeamB}) e avançou na chave!";
-        await EmitWebhookAsync(tournament, "BracketProgressed", bracketMsg, completedSeries.Id, completedSeries.SlotCode, winnerName, cancellationToken);
+            // Se for a Grande Final (GF), coroa o campeão!
+            if (currentSlot.Stage == BracketStage.GrandFinal || currentSlot.Code.Equals("GF", StringComparison.OrdinalIgnoreCase))
+            {
+                tournament.CrownChampion(winnerId, winnerName);
+                await _tournamentRepository.UpdateAsync(tournament, ct);
+                var champMsg = $"👑 {winnerName} venceu a Grande Final e é o Campeão de '{tournament.Name}'!";
+                pendingWebhook = BuildWebhookDto(tournament, "TournamentCompleted", champMsg, completedSeries.Id, completedSeries.SlotCode, winnerName);
+                return;
+            }
+
+            var allMatches = await _matchRepository.GetByTournamentIdAsync(completedSeries.TournamentId, ct);
+
+            // 1. Promove o vencedor para WinnerTargetSlotCode
+            if (!string.IsNullOrEmpty(currentSlot.WinnerTargetSlotCode))
+            {
+                var targetSlot = tournament.BracketSlots.FirstOrDefault(s => s.Code.Equals(currentSlot.WinnerTargetSlotCode, StringComparison.OrdinalIgnoreCase));
+                var targetMatch = allMatches.FirstOrDefault(m => m.SlotCode.Equals(currentSlot.WinnerTargetSlotCode, StringComparison.OrdinalIgnoreCase));
+
+                if (targetSlot != null && targetMatch != null)
+                {
+                    if (targetSlot.TeamASource.Equals($"Winner({currentSlot.Code})", StringComparison.OrdinalIgnoreCase))
+                    {
+                        targetMatch.AssignTeamA(winnerId, winnerName ?? string.Empty);
+                    }
+                    else if (targetSlot.TeamBSource.Equals($"Winner({currentSlot.Code})", StringComparison.OrdinalIgnoreCase))
+                    {
+                        targetMatch.AssignTeamB(winnerId, winnerName ?? string.Empty);
+                    }
+
+                    await _matchRepository.UpdateAsync(targetMatch, ct);
+                }
+            }
+
+            // 2. Desce o perdedor para LoserTargetSlotCode (se houver)
+            if (!string.IsNullOrEmpty(currentSlot.LoserTargetSlotCode) && completedSeries.LoserTeamId.HasValue)
+            {
+                var loserId = completedSeries.LoserTeamId.Value;
+                var loserName = loserId == completedSeries.TeamAId ? completedSeries.TeamAName : completedSeries.TeamBName;
+
+                var targetSlot = tournament.BracketSlots.FirstOrDefault(s => s.Code.Equals(currentSlot.LoserTargetSlotCode, StringComparison.OrdinalIgnoreCase));
+                var targetMatch = allMatches.FirstOrDefault(m => m.SlotCode.Equals(currentSlot.LoserTargetSlotCode, StringComparison.OrdinalIgnoreCase));
+
+                if (targetSlot != null && targetMatch != null)
+                {
+                    if (targetSlot.TeamASource.Equals($"Loser({currentSlot.Code})", StringComparison.OrdinalIgnoreCase))
+                    {
+                        targetMatch.AssignTeamA(loserId, loserName ?? string.Empty);
+                    }
+                    else if (targetSlot.TeamBSource.Equals($"Loser({currentSlot.Code})", StringComparison.OrdinalIgnoreCase))
+                    {
+                        targetMatch.AssignTeamB(loserId, loserName ?? string.Empty);
+                    }
+
+                    await _matchRepository.UpdateAsync(targetMatch, ct);
+                }
+            }
+
+            tournament.Touch();
+            await _tournamentRepository.UpdateAsync(tournament, ct);
+            var bracketMsg = $"Partida {completedSeries.SlotCode} encerrada: {winnerName} venceu {defeatedName} ({completedSeries.ScoreTeamA}x{completedSeries.ScoreTeamB}) e avançou na chave!";
+            pendingWebhook = BuildWebhookDto(tournament, "BracketProgressed", bracketMsg, completedSeries.Id, completedSeries.SlotCode, winnerName);
+        }, cancellationToken);
+
+        if (pendingWebhook is not null && _notifier is not null)
+        {
+            await _notifier.NotifyTournamentWebhookAsync(pendingWebhook, cancellationToken);
+        }
     }
 
     public async Task UndoProgressionOnlyAsync(MatchSeries seriesToUndo, CancellationToken cancellationToken = default)
     {
-        var tournament = await _tournamentRepository.GetByIdAsync(seriesToUndo.TournamentId, cancellationToken);
-        if (tournament == null) return;
+        TournamentWebhookEventDto? pendingWebhook = null;
+
+        await ExecuteAtomicAsync(async ct =>
+        {
+            pendingWebhook = await UndoProgressionCoreAsync(seriesToUndo, ct);
+        }, cancellationToken);
+
+        if (pendingWebhook is not null && _notifier is not null)
+        {
+            await _notifier.NotifyTournamentWebhookAsync(pendingWebhook, cancellationToken);
+        }
+    }
+
+    public async Task RollbackBracketProgressionAsync(MatchSeries seriesToRollback, CancellationToken cancellationToken = default)
+    {
+        TournamentWebhookEventDto? pendingWebhook = null;
+
+        await ExecuteAtomicAsync(async ct =>
+        {
+            pendingWebhook = await UndoProgressionCoreAsync(seriesToRollback, ct);
+            seriesToRollback.RollbackResult();
+            await _matchRepository.UpdateAsync(seriesToRollback, ct);
+        }, cancellationToken);
+
+        if (pendingWebhook is not null && _notifier is not null)
+        {
+            await _notifier.NotifyTournamentWebhookAsync(pendingWebhook, cancellationToken);
+        }
+    }
+
+    private async Task<TournamentWebhookEventDto?> UndoProgressionCoreAsync(MatchSeries seriesToUndo, CancellationToken ct)
+    {
+        var tournament = await _tournamentRepository.GetByIdAsync(seriesToUndo.TournamentId, ct);
+        if (tournament == null) return null;
 
         var currentSlot = tournament.BracketSlots.FirstOrDefault(s => s.Code.Equals(seriesToUndo.SlotCode, StringComparison.OrdinalIgnoreCase));
         if (currentSlot == null)
@@ -131,8 +179,8 @@ public class BracketProgressionService : IBracketProgressionService
             }
 
             tournament.Touch();
-            await _tournamentRepository.UpdateAsync(tournament, cancellationToken);
-            return;
+            await _tournamentRepository.UpdateAsync(tournament, ct);
+            return null;
         }
 
         // Se era a Grande Final e o torneio já estava concluído, reverte o campeão
@@ -141,12 +189,12 @@ public class BracketProgressionService : IBracketProgressionService
             if (tournament.Status == TournamentStatus.Completed)
             {
                 tournament.RevertChampion();
-                await _tournamentRepository.UpdateAsync(tournament, cancellationToken);
+                await _tournamentRepository.UpdateAsync(tournament, ct);
             }
-            return;
+            return null;
         }
 
-        var allMatches = await _matchRepository.GetByTournamentIdAsync(seriesToUndo.TournamentId, cancellationToken);
+        var allMatches = await _matchRepository.GetByTournamentIdAsync(seriesToUndo.TournamentId, ct);
 
         // Validação de segurança: Verifica se as partidas de destino subsequentes já possuem jogos jogados
         MatchSeries? winnerTargetMatch = null;
@@ -184,7 +232,7 @@ public class BracketProgressionService : IBracketProgressionService
             {
                 winnerTargetMatch.ClearTeamB();
             }
-            await _matchRepository.UpdateAsync(winnerTargetMatch, cancellationToken);
+            await _matchRepository.UpdateAsync(winnerTargetMatch, ct);
         }
 
         if (loserTargetMatch != null && loserTargetSlot != null)
@@ -197,34 +245,23 @@ public class BracketProgressionService : IBracketProgressionService
             {
                 loserTargetMatch.ClearTeamB();
             }
-            await _matchRepository.UpdateAsync(loserTargetMatch, cancellationToken);
+            await _matchRepository.UpdateAsync(loserTargetMatch, ct);
         }
 
         tournament.Touch();
-        await _tournamentRepository.UpdateAsync(tournament, cancellationToken);
+        await _tournamentRepository.UpdateAsync(tournament, ct);
         var revertMsg = $"O resultado da série {seriesToUndo.SlotCode} foi revertido pelo administrador.";
-        await EmitWebhookAsync(tournament, "MatchReverted", revertMsg, seriesToUndo.Id, seriesToUndo.SlotCode, null, cancellationToken);
+        return BuildWebhookDto(tournament, "MatchReverted", revertMsg, seriesToUndo.Id, seriesToUndo.SlotCode, null);
     }
 
-    public async Task RollbackBracketProgressionAsync(MatchSeries seriesToRollback, CancellationToken cancellationToken = default)
-    {
-        await UndoProgressionOnlyAsync(seriesToRollback, cancellationToken);
-        seriesToRollback.RollbackResult();
-        await _matchRepository.UpdateAsync(seriesToRollback, cancellationToken);
-    }
-
-    private Task EmitWebhookAsync(
+    private static TournamentWebhookEventDto BuildWebhookDto(
         Tournament tournament,
         string eventType,
         string message,
         Guid? matchSeriesId,
         string? slotCode,
-        string? winnerTeamName,
-        CancellationToken ct)
-    {
-        if (_notifier == null) return Task.CompletedTask;
-
-        var evt = new TournamentWebhookEventDto(
+        string? winnerTeamName) =>
+        new(
             tournament.Id,
             tournament.Name,
             eventType,
@@ -235,7 +272,4 @@ public class BracketProgressionService : IBracketProgressionService
             slotCode,
             winnerTeamName,
             tournament.LastUpdatedAtUtc);
-
-        return _notifier.NotifyTournamentWebhookAsync(evt, ct);
-    }
 }

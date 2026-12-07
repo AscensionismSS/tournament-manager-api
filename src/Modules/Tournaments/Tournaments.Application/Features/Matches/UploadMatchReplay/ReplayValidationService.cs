@@ -90,7 +90,7 @@ public class ReplayValidationService : IReplayValidationService
 
         if (!requestUserId.HasValue)
         {
-            throw new DomainException("Apenas os capitães das equipes envolvidas ou administradores do torneio podem enviar o replay desta partida.");
+            throw new ForbiddenDomainException("Apenas os capitães das equipes envolvidas ou administradores do torneio podem enviar o replay desta partida.");
         }
 
         var userId = requestUserId.Value;
@@ -107,7 +107,7 @@ public class ReplayValidationService : IReplayValidationService
 
         if (!isCaptainA && !isCaptainB)
         {
-            throw new DomainException("Apenas os capitães das equipes envolvidas ou administradores do torneio podem enviar o replay desta partida.");
+            throw new ForbiddenDomainException("Apenas os capitães das equipes envolvidas ou administradores do torneio podem enviar o replay desta partida.");
         }
     }
 

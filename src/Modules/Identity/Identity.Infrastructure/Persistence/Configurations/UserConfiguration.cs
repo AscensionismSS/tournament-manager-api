@@ -27,6 +27,9 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
             .IsRequired()
             .HasMaxLength(100);
 
+        builder.HasIndex(u => u.DisplayName)
+            .IsUnique();
+
         builder.Property(u => u.Role)
             .IsRequired()
             .HasConversion<string>()
@@ -47,6 +50,19 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.Property(u => u.DotaAvatarUrl)
             .HasMaxLength(512);
+
+        builder.Property(u => u.TwitchLogin)
+            .HasMaxLength(25);
+
+        builder.HasIndex(u => u.TwitchLogin)
+            .IsUnique()
+            .HasFilter("\"TwitchLogin\" IS NOT NULL");
+
+        builder.Property(u => u.ShowInTsurusLive)
+            .IsRequired()
+            .HasDefaultValue(true);
+
+        builder.Property(u => u.TwitchLastLiveAtUtc);
 
         var rolesComparer = new Microsoft.EntityFrameworkCore.ChangeTracking.ValueComparer<IReadOnlyCollection<Identity.Domain.Enums.DotaRole>>(
             (c1, c2) => (c1 == null && c2 == null) || (c1 != null && c2 != null && c1.SequenceEqual(c2)),
@@ -73,6 +89,8 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.Property(u => u.CreatedAtUtc)
             .IsRequired();
+
+        builder.Property(u => u.PasswordChangedAtUtc);
 
         builder.Property(u => u.IsActive)
             .IsRequired()

@@ -2,11 +2,13 @@ using BuildingBlocks.Domain;
 using MediatR;
 using Tournaments.Application.Features.Draft;
 using Tournaments.Contracts.Tournaments;
+using Tournaments.Domain.Entities;
+using Tournaments.Domain.Enums;
 using Tournaments.Domain.Repositories;
 
 namespace Tournaments.Application.Features.Tournaments.OpenRegistrations;
 
-public class OpenRegistrationsHandler : IRequestHandler<OpenRegistrationsCommand, TournamentDto>
+public class OpenRegistrationsHandler : IRequestHandler<OpenRegistrationsCommand, TournamentStatusUpdatedDto>
 {
     private readonly ITournamentRepository _tournamentRepository;
     private readonly IDraftSessionRepository? _draftSessionRepository;
@@ -22,7 +24,7 @@ public class OpenRegistrationsHandler : IRequestHandler<OpenRegistrationsCommand
         _securitySettingsRepository = securitySettingsRepository ?? new DefaultSystemSecuritySettingsRepository();
     }
 
-    public async Task<TournamentDto> Handle(OpenRegistrationsCommand request, CancellationToken cancellationToken)
+    public async Task<TournamentStatusUpdatedDto> Handle(OpenRegistrationsCommand request, CancellationToken cancellationToken)
     {
         var securitySettings = await _securitySettingsRepository.GetAsync(cancellationToken);
         securitySettings.EnsureTournamentRegistrationAllowed();
@@ -30,21 +32,21 @@ public class OpenRegistrationsHandler : IRequestHandler<OpenRegistrationsCommand
         var tournament = await _tournamentRepository.GetByIdAsync(request.TournamentId, cancellationToken)
             ?? throw new DomainException($"Torneio '{request.TournamentId}' não encontrado.");
 
-        tournament.OpenRegistrations();
-        await _tournamentRepository.UpdateAsync(tournament, cancellationToken);
-
-        int? registeredCount = null;
-        if (tournament.DraftSessionId.HasValue && _draftSessionRepository != null)
+        if (_draftSessionRepository != null)
         {
-            var draftSession = await _draftSessionRepository.GetByIdAsync(tournament.DraftSessionId.Value, cancellationToken);
-            if (draftSession != null)
+            var draftSession = tournament.DraftSessionId.HasValue
+                ? await _draftSessionRepository.GetByIdAsync(tournament.DraftSessionId.Value, cancellationToken)
+                : await _draftSessionRepository.GetByTournamentIdAsync(tournament.Id, cancellationToken);
+
+            if (draftSession != null && draftSession.State != DraftState.SelectingCaptains)
             {
-                registeredCount = draftSession.PlayerPool.Count +
-                    draftSession.Teams.Sum(t => (t.CaptainId.HasValue ? 1 : 0) + t.Starters.Count + t.Reserves.Count);
-                return tournament.ToDto(registeredCount, draftSession.PlayerPool.Select(p => p.ToDto()).ToList());
+                throw new DomainException("Não é possível reabrir as inscrições após o avanço do Draft além da seleção de capitães.");
             }
         }
 
-        return tournament.ToDto(registeredCount);
+        tournament.OpenRegistrations();
+        await _tournamentRepository.UpdateAsync(tournament, cancellationToken);
+
+        return tournament.ToStatusUpdatedDto();
     }
 }

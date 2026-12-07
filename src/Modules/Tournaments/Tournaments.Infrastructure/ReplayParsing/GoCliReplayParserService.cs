@@ -117,7 +117,10 @@ public class GoCliReplayParserService : IDotaReplayParserService
         ValidateReplayStream(replayStream, originalFileName);
 
         if (!File.Exists(_executablePath))
-            throw new DomainException($"Executável do parser de replay não encontrado em: {_executablePath}");
+        {
+            _logger.LogError("Executável do parser de replay não encontrado em: {ExecutablePath}", _executablePath);
+            throw new DomainException("O serviço de análise de replay não está disponível no momento.");
+        }
 
         bool gateAcquired = await _concurrencyGate.WaitAsync(_queueTimeout, cancellationToken);
         if (!gateAcquired)
@@ -166,7 +169,7 @@ public class GoCliReplayParserService : IDotaReplayParserService
             {
                 var errDetail = !string.IsNullOrWhiteSpace(stdErr) ? stdErr : stdOut;
                 _logger.LogError("ParseGoDota falhou com código {ExitCode}. Erro: {Error}", exitCode, errDetail);
-                throw new DomainException($"O parser de replay falhou ao analisar o arquivo: {errDetail.Trim()}");
+                throw new DomainException("Não foi possível analisar o arquivo de replay enviado. Verifique se é um replay válido e completo de Dota 2.");
             }
 
             // 4. Localiza o JSON gerado na pasta convertido/ isolada
@@ -192,25 +195,25 @@ public class GoCliReplayParserService : IDotaReplayParserService
                 }
                 catch (JsonException ex)
                 {
-                    _logger.LogError(ex, "Erro ao desserializar JSON do parser. Conteúdo: {Json}", jsonContent);
-                    throw new DomainException($"O JSON gerado pelo parser possui formato inválido: {ex.Message}");
+                    _logger.LogError(ex, "Erro ao desserializar JSON do parser (Tamanho: {Length} bytes).", jsonContent.Length);
+                    throw new DomainException("O arquivo processado pelo parser possui formato inválido e não pôde ser interpretado.");
                 }
 
                 if (parsedResult == null)
                 {
-                    _logger.LogError("Deserialização de ParseGoDotaOutputDto retornou nulo. JSON: {Json}", jsonContent);
+                    _logger.LogError("Deserialização de ParseGoDotaOutputDto retornou nulo (Tamanho: {Length} bytes).", jsonContent.Length);
                     throw new DomainException("O JSON gerado pelo parser não pôde ser interpretado pelo servidor.");
                 }
 
                 if (parsedResult.Sumario == null)
                 {
-                    _logger.LogError("ParseGoDotaOutputDto.Sumario é nulo. JSON: {Json}", jsonContent);
+                    _logger.LogError("ParseGoDotaOutputDto.Sumario é nulo (Tamanho: {Length} bytes).", jsonContent.Length);
                     throw new DomainException("O JSON gerado pelo parser não contém os dados de sumário da partida (placar/duração/vencedor).");
                 }
 
                 if (parsedResult.JogadoresEEventos == null)
                 {
-                    _logger.LogError("ParseGoDotaOutputDto.JogadoresEEventos é nulo. JSON: {Json}", jsonContent);
+                    _logger.LogError("ParseGoDotaOutputDto.JogadoresEEventos é nulo (Tamanho: {Length} bytes).", jsonContent.Length);
                     throw new DomainException("O JSON gerado pelo parser não contém os dados dos jogadores e eventos.");
                 }
 

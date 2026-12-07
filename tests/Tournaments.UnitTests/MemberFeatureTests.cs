@@ -13,14 +13,14 @@ public class MemberFeatureTests
     public void MemberMapper_ShouldMapUserToMemberDto_WithFriendId()
     {
         // SteamID64: 76561198052079950 => Dota Friend ID (SteamID32): 91814222
-        var user = new User("miracle@dota.local", "hash123", "Amer Al-Barkawi", UserRole.User);
+        var user = new User("miracle@dota.local", "hash123", "Amer_Al-Barkawi", UserRole.User);
         user.LinkSteamAccount(76561198052079950UL, "Miracle-", "https://avatar.url/miracle.jpg", 80, 15);
         user.SetRoles([DotaRole.Carry, DotaRole.Mid], DotaRole.Mid);
 
         var dto = user.ToMemberDto();
 
         Assert.Equal("mi***@d***.local", dto.Email);
-        Assert.Equal("Amer Al-Barkawi", dto.DisplayName);
+        Assert.Equal("Amer_Al-Barkawi", dto.DisplayName);
         Assert.Equal("Miracle-", dto.PersonaName);
         Assert.Equal("https://avatar.url/miracle.jpg", dto.AvatarUrl);
         Assert.Equal("76561198052079950", dto.SteamId);

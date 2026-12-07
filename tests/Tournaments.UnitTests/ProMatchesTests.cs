@@ -29,7 +29,6 @@ public class ProMatchesTests
         var overview = await service.GetOverviewAsync(CancellationToken.None);
 
         Assert.False(overview.IsConfigured);
-        Assert.Empty(overview.LiveMatches);
         Assert.Empty(overview.Tournaments);
         Assert.Equal(0, handler.CallCount);
     }
@@ -192,7 +191,6 @@ public class ProMatchesTests
         var firstOverview = await service.GetOverviewAsync(CancellationToken.None);
 
         Assert.True(firstOverview.IsConfigured);
-        Assert.Single(firstOverview.LiveMatches);
         Assert.Equal(2, firstOverview.Tournaments.Count); // Torneio 700 (> 7 dias) foi filtrado!
 
         // Torneio 500 (com partida ao vivo e Tier S) vem primeiro, separado do 600; Tier B (800) e C (900) filtrados!
@@ -210,8 +208,6 @@ public class ProMatchesTests
         Assert.Equal(1, liveMatch.ScoreTeamA);
         Assert.Equal(0, liveMatch.ScoreTeamB);
         Assert.Equal("BO3", liveMatch.Format);
-        Assert.Equal("S", liveMatch.Tier);
-        Assert.Equal("MAJOR", liveMatch.TierLabel);
 
         // Streams: apenas PT-BR e EN válidos (ru e javascript: descartados), PT-BR priorizado, Twitch e YouTube identificados
         Assert.Equal(3, liveMatch.Streams.Count);

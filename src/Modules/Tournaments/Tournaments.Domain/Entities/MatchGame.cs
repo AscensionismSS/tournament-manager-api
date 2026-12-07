@@ -5,6 +5,11 @@ namespace Tournaments.Domain.Entities;
 
 public class MatchGame : Entity<Guid>
 {
+    public const long MinManualDurationSeconds = 1;
+    public const long MaxManualDurationSeconds = 35999; // 9:59:59
+    public const int MinManualKills = 0;
+    public const int MaxManualKills = 999;
+
     public Guid MatchSeriesId { get; private set; }
     public int GameNumber { get; private set; }
     public ResultSource ResultSource { get; private set; }
@@ -104,6 +109,21 @@ public class MatchGame : Entity<Guid>
         };
     }
 
+    public static void ValidateManualMetrics(long durationSeconds, int teamAKills, int teamBKills)
+    {
+        if (durationSeconds < MinManualDurationSeconds)
+            throw new DomainException("A duração da partida deve ser maior que zero.");
+
+        if (durationSeconds > MaxManualDurationSeconds)
+            throw new DomainException("A duração da partida não pode exceder 9:59:59 (35999 segundos).");
+
+        if (teamAKills < MinManualKills || teamAKills > MaxManualKills)
+            throw new DomainException("O número de abates da equipe A deve estar entre 0 e 999.");
+
+        if (teamBKills < MinManualKills || teamBKills > MaxManualKills)
+            throw new DomainException("O número de abates da equipe B deve estar entre 0 e 999.");
+    }
+
     public static MatchGame CreateManual(
         Guid matchSeriesId,
         int gameNumber,
@@ -116,8 +136,7 @@ public class MatchGame : Entity<Guid>
         IEnumerable<int>? teamBBanHeroIds = null,
         long? dotaMatchId = null)
     {
-        if (durationSeconds <= 0)
-            throw new DomainException("A duração da partida deve ser maior que zero.");
+        ValidateManualMetrics(durationSeconds, teamAKills, teamBKills);
 
         var game = new MatchGame
         {
@@ -207,8 +226,7 @@ public class MatchGame : Entity<Guid>
         IEnumerable<int>? teamBBanHeroIds = null,
         long? dotaMatchId = null)
     {
-        if (durationSeconds <= 0)
-            throw new DomainException("A duração da partida deve ser maior que zero.");
+        ValidateManualMetrics(durationSeconds, teamAKills, teamBKills);
 
         ResultSource = ResultSource.Manual;
         WinnerTeamId = winnerTeamId;

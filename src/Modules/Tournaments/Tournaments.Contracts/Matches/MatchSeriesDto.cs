@@ -15,5 +15,6 @@ public record MatchSeriesDto(
     Guid? WinnerTeamId,
     Guid? LoserTeamId,
     IReadOnlyList<MatchGameDto> Games,
-    int Round = 1
+    int Round = 1,
+    string? TournamentName = null
 );

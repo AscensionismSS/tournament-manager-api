@@ -38,6 +38,7 @@ public class StartSubstitutionHandler : IRequestHandler<StartSubstitutionCommand
             session.TournamentId,
             new SubstitutionStartedEventDto(session.Id, session.TournamentId, request.TeamId, request.PlayerId, session.DraftVersion),
             cancellationToken);
+        await _notifier.NotifyDraftStateSnapshotAsync(session.TournamentId, snapshot, cancellationToken);
 
         return snapshot;
     }

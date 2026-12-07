@@ -36,4 +36,22 @@ public static class SteamIdConverter
 
         return accId1.HasValue && accId2.HasValue && accId1.Value == accId2.Value;
     }
+
+    public static IReadOnlyList<string> BuildCandidateExternalIds(string? steamId)
+    {
+        if (string.IsNullOrWhiteSpace(steamId))
+            return [];
+
+        var trimmed = steamId.Trim();
+        var candidates = new HashSet<string>(StringComparer.Ordinal) { trimmed };
+
+        var accountId = ToAccountId(trimmed);
+        if (accountId.HasValue)
+        {
+            candidates.Add(accountId.Value.ToString());
+            candidates.Add((Steam64Base + (ulong)accountId.Value).ToString());
+        }
+
+        return candidates.ToList();
+    }
 }

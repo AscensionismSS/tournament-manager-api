@@ -4,4 +4,4 @@ using MediatR;
 
 namespace Identity.Application.Features.Auth.LinkSteam;
 
-public record LinkSteamCommand(ulong SteamId) : IRequest<Result<UserDto>>;
+public record LinkSteamCommand(ulong SteamId) : IRequest<Result<SteamLinkStatusDto>>;

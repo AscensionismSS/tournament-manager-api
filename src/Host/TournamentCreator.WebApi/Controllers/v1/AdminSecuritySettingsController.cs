@@ -15,7 +15,6 @@ namespace TournamentCreator.WebApi.Controllers.v1;
 [ApiController]
 [ApiVersion("1.0")]
 [Route("api/v{version:apiVersion}/admin/security-settings")]
-[Route("api/v{version:apiVersion}/system/security-settings")]
 public class AdminSecuritySettingsController : ControllerBase
 {
     private readonly ISender _sender;
@@ -33,11 +32,29 @@ public class AdminSecuritySettingsController : ControllerBase
     }
 
     /// <summary>
-    /// Consulta o estado atual das travas globais de segurança e do modo de manutenção do sistema.
+    /// Consulta pública (anônima) do estado efetivo das travas de segurança e modo de manutenção.
+    /// Retorna exclusivamente flags efetivos e mensagem — sem metadados de auditoria ou flags internos.
+    /// </summary>
+    [HttpGet("/api/v{version:apiVersion}/system/security-settings")]
+    [AllowAnonymous]
+    public async Task<ActionResult<PublicSecurityStatusDto>> GetPublicSecurityStatus(CancellationToken ct)
+    {
+        var settings = await _sender.Send(new GetSystemSecuritySettingsQuery(), ct);
+        return Ok(new PublicSecurityStatusDto(
+            settings.MaintenanceMode,
+            settings.Message,
+            settings.IsResultSubmissionLocked,
+            settings.IsTournamentRegistrationLocked,
+            settings.IsTournamentCreationLocked,
+            settings.IsDraftPicksLocked));
+    }
+
+    /// <summary>
+    /// Consulta administrativa das configurações globais de segurança do sistema.
     /// Dados de auditoria (UpdatedBy / UpdatedAtUtc) são expostos exclusivamente ao proprietário raiz (AdminSeed).
     /// </summary>
     [HttpGet]
-    [AllowAnonymous]
+    [Authorize(Roles = "SuperAdmin")]
     public async Task<ActionResult<SystemSecuritySettingsDto>> GetSecuritySettings(CancellationToken ct)
     {
         var settings = await _sender.Send(new GetSystemSecuritySettingsQuery(), ct);

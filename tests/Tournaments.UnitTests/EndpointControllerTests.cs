@@ -20,6 +20,7 @@ using Tournaments.Application.Features.Matches.UpdateGameWalkover;
 using Tournaments.Application.Features.Matches.UploadMatchReplay;
 using Tournaments.Application.Features.Tournaments.LockResultSubmission;
 using Tournaments.Application.Features.Tournaments.UnlockResultSubmission;
+using Tournaments.Contracts.Matches;
 using Tournaments.Contracts.Tournaments;
 
 namespace Tournaments.UnitTests;
@@ -47,9 +48,9 @@ public class EndpointControllerTests
         var okResult = Assert.IsType<OkObjectResult>(actionResult.Result);
         Assert.Equal(StatusCodes.Status200OK, okResult.StatusCode);
 
-        var payload = Assert.IsType<AuthResponseDto>(okResult.Value);
+        var payload = Assert.IsType<AuthSessionDto>(okResult.Value);
         Assert.False(string.IsNullOrWhiteSpace(payload.Token));
-        Assert.Equal("admin@tournament.local", payload.Email);
+        Assert.Equal("admin@tournament.local", payload.User.Email);
     }
 
     [Fact]
@@ -88,10 +89,10 @@ public class EndpointControllerTests
         var okResult = Assert.IsType<OkObjectResult>(actionResult.Result);
         Assert.Equal(StatusCodes.Status200OK, okResult.StatusCode);
 
-        var userDto = Assert.IsType<UserDto>(okResult.Value);
-        Assert.NotNull(userDto.Roles);
-        Assert.Contains("Flex", userDto.Roles); // Auto-atribuição de Flex ao selecionar 5 funções
-        Assert.Equal("Mid", userDto.PreferredRole);
+        var rolesDto = Assert.IsType<UserRolesDto>(okResult.Value);
+        Assert.NotNull(rolesDto.Roles);
+        Assert.Contains("Flex", rolesDto.Roles); // Auto-atribuição de Flex ao selecionar 5 funções
+        Assert.Equal("Mid", rolesDto.PreferredRole);
     }
 
     [Fact]
@@ -142,7 +143,7 @@ public class EndpointControllerTests
         var okResult = Assert.IsType<OkObjectResult>(actionResult.Result);
         Assert.Equal(StatusCodes.Status200OK, okResult.StatusCode);
 
-        var revokedDto = Assert.IsType<InvitationDto>(okResult.Value);
+        var revokedDto = Assert.IsType<InvitationRevokedDto>(okResult.Value);
         Assert.True(revokedDto.IsRevoked);
     }
 
@@ -174,7 +175,7 @@ public class EndpointControllerTests
             new RecordWalkoverRequest(winnerTeamId),
             CancellationToken.None);
 
-        var okResult = Assert.IsType<OkObjectResult>(result);
+        var okResult = Assert.IsType<OkObjectResult>(result.Result);
         Assert.Equal(StatusCodes.Status200OK, okResult.StatusCode);
     }
 
@@ -190,7 +191,7 @@ public class EndpointControllerTests
             new RecordWalkoverRequest(Guid.Empty),
             CancellationToken.None);
 
-        var badRequest = Assert.IsType<BadRequestObjectResult>(result);
+        var badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
         Assert.Equal(StatusCodes.Status400BadRequest, badRequest.StatusCode);
     }
 
@@ -383,7 +384,7 @@ public class EndpointControllerTests
 
         var okResult = Assert.IsType<OkObjectResult>(result.Result);
         Assert.Equal(StatusCodes.Status200OK, okResult.StatusCode);
-        var dto = Assert.IsType<TournamentDto>(okResult.Value);
+        var dto = Assert.IsType<TournamentResultLockDto>(okResult.Value);
         Assert.True(dto.IsResultSubmissionLocked);
     }
 
@@ -402,7 +403,7 @@ public class EndpointControllerTests
 
         var okResult = Assert.IsType<OkObjectResult>(result.Result);
         Assert.Equal(StatusCodes.Status200OK, okResult.StatusCode);
-        var dto = Assert.IsType<TournamentDto>(okResult.Value);
+        var dto = Assert.IsType<TournamentResultLockDto>(okResult.Value);
         Assert.True(dto.IsResultSubmissionLocked);
         Assert.Equal("Auditoria técnica", dto.ResultLockReason);
     }
@@ -421,7 +422,7 @@ public class EndpointControllerTests
 
         var okResult = Assert.IsType<OkObjectResult>(result.Result);
         Assert.Equal(StatusCodes.Status200OK, okResult.StatusCode);
-        var dto = Assert.IsType<TournamentDto>(okResult.Value);
+        var dto = Assert.IsType<TournamentResultLockDto>(okResult.Value);
         Assert.False(dto.IsResultSubmissionLocked);
         Assert.Null(dto.ResultLockReason);
     }
@@ -448,7 +449,7 @@ public class EndpointControllerTests
     public async Task AdminSecuritySettingsController_UpdateSecuritySettings_ShouldReturn200Ok_WhenRootOwner()
     {
         var userRepo = new InMemoryUserRepository();
-        var rootOwner = new Identity.Domain.Entities.User("admin@tournament.local", "hash", "Master Root", UserRole.SuperAdmin);
+        var rootOwner = new Identity.Domain.Entities.User("admin@tournament.local", "hash", "Master_Root", UserRole.SuperAdmin);
         await userRepo.AddAsync(rootOwner);
 
         var rootOwnerService = new RootOwnerService("admin@tournament.local");
@@ -481,14 +482,14 @@ public class EndpointControllerTests
         Assert.True(dto.LockTournamentRegistration);
         Assert.False(dto.LockTournamentCreation);
         Assert.Equal("Travamento geral acionado", dto.Message);
-        Assert.Equal("Master Root", dto.UpdatedBy);
+        Assert.Equal("Master_Root", dto.UpdatedBy);
     }
 
     [Fact]
     public async Task AdminSecuritySettingsController_UpdateSecuritySettings_ShouldReturn403Forbidden_WhenOtherSuperAdmin()
     {
         var userRepo = new InMemoryUserRepository();
-        var rootOwner = new Identity.Domain.Entities.User("admin@tournament.local", "hash", "Master Root", UserRole.SuperAdmin);
+        var rootOwner = new Identity.Domain.Entities.User("admin@tournament.local", "hash", "Master_Root", UserRole.SuperAdmin);
         var otherSuperAdmin = new Identity.Domain.Entities.User("co-admin@tournament.local", "hash", "CoAdmin", UserRole.SuperAdmin);
         await userRepo.AddAsync(rootOwner);
         await userRepo.AddAsync(otherSuperAdmin);
@@ -542,7 +543,7 @@ public class EndpointControllerTests
             {
                 if (loginCmd.Password == "Admin123!")
                 {
-                    var dto = new AuthResponseDto(
+                    var profile = new CurrentUserProfileDto(
                         Guid.NewGuid(),
                         loginCmd.Email,
                         "Master Admin",
@@ -553,13 +554,17 @@ public class EndpointControllerTests
                         null,
                         null,
                         null,
-                        "fake-jwt-token-xyz-123",
-                        DateTime.UtcNow.AddHours(2)
+                        new[] { "Flex" }
                     );
-                    return Task.FromResult((TResponse)(object)Result<AuthResponseDto>.Success(dto));
+                    var dto = new AuthSessionDto(
+                        "fake-jwt-token-xyz-123",
+                        DateTime.UtcNow.AddHours(2),
+                        profile
+                    );
+                    return Task.FromResult((TResponse)(object)Result<AuthSessionDto>.Success(dto));
                 }
 
-                return Task.FromResult((TResponse)(object)Result<AuthResponseDto>.Failure("Credenciais inválidas."));
+                return Task.FromResult((TResponse)(object)Result<AuthSessionDto>.Failure("Credenciais inválidas."));
             }
 
             if (request is UpdateUserRolesCommand updateRolesCmd)
@@ -570,23 +575,12 @@ public class EndpointControllerTests
                     roleNames.Add("Flex");
                 }
 
-                var userDto = new UserDto(
+                var rolesDto = new UserRolesDto(
                     Guid.NewGuid(),
-                    "admin@tournament.local",
-                    "Master Admin",
-                    "SuperAdmin",
-                    null,
-                    false,
-                    null,
-                    null,
-                    null,
-                    null,
-                    DateTime.UtcNow,
-                    null,
                     roleNames,
                     updateRolesCmd.PreferredRole?.ToString()
                 );
-                return Task.FromResult((TResponse)(object)Result<UserDto>.Success(userDto));
+                return Task.FromResult((TResponse)(object)Result<UserRolesDto>.Success(rolesDto));
             }
 
             if (request is GetInvitationsQuery)
@@ -612,24 +606,16 @@ public class EndpointControllerTests
             {
                 if (revokeCmd.InvitationId == Guid.Empty)
                 {
-                    return Task.FromResult((TResponse)(object)Result<InvitationDto>.Failure("Convite não encontrado."));
+                    return Task.FromResult((TResponse)(object)Result<InvitationRevokedDto>.Failure("Convite não encontrado."));
                 }
 
-                var revokedDto = new InvitationDto(
+                var revokedDto = new InvitationRevokedDto(
                     revokeCmd.InvitationId,
-                    "code-123",
-                    "jogador1@dota.local",
-                    "Player",
-                    Guid.NewGuid(),
-                    DateTime.UtcNow.AddDays(-1),
-                    DateTime.UtcNow.AddDays(6),
-                    false,
-                    null,
                     true,
                     DateTime.UtcNow
                 );
 
-                return Task.FromResult((TResponse)(object)Result<InvitationDto>.Success(revokedDto));
+                return Task.FromResult((TResponse)(object)Result<InvitationRevokedDto>.Success(revokedDto));
             }
 
             if (request is UploadMatchReplayCommand uploadCmd)
@@ -651,52 +637,26 @@ public class EndpointControllerTests
 
             if (request is LockResultSubmissionCommand lockCmd)
             {
-                var dto = new TournamentDto(
+                var dto = new TournamentResultLockDto(
                     lockCmd.TournamentId,
-                    "Locked Tournament",
-                    null,
-                    "GroupStage",
-                    8,
-                    2,
-                    "GroupStageAndPlayoffs",
-                    "SingleElimination",
-                    "Bo2",
-                    "Bo3",
-                    "Bo5",
-                    null,
-                    null,
-                    null,
-                    DateTime.UtcNow,
-                    [],
-                    [],
                     IsResultSubmissionLocked: true,
-                    ResultLockReason: lockCmd.Reason
+                    ResultLockReason: lockCmd.Reason,
+                    ResultLockedAtUtc: DateTime.UtcNow,
+                    Version: 2,
+                    LastUpdatedAtUtc: DateTime.UtcNow
                 );
                 return Task.FromResult((TResponse)(object)dto);
             }
 
             if (request is UnlockResultSubmissionCommand unlockCmd)
             {
-                var dto = new TournamentDto(
+                var dto = new TournamentResultLockDto(
                     unlockCmd.TournamentId,
-                    "Unlocked Tournament",
-                    null,
-                    "GroupStage",
-                    8,
-                    2,
-                    "GroupStageAndPlayoffs",
-                    "SingleElimination",
-                    "Bo2",
-                    "Bo3",
-                    "Bo5",
-                    null,
-                    null,
-                    null,
-                    DateTime.UtcNow,
-                    [],
-                    [],
                     IsResultSubmissionLocked: false,
-                    ResultLockReason: null
+                    ResultLockReason: null,
+                    ResultLockedAtUtc: null,
+                    Version: 3,
+                    LastUpdatedAtUtc: DateTime.UtcNow
                 );
                 return Task.FromResult((TResponse)(object)dto);
             }

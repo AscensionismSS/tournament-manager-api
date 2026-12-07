@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Tournaments.Domain.Entities;
 
@@ -45,17 +46,24 @@ public class MatchGameConfiguration : IEntityTypeConfiguration<MatchGame>
 
         builder.Property(g => g.FirstPickTeamId);
 
-        builder.Property(g => g.TeamABanHeroIds)
-            .HasColumnType("jsonb")
-            .HasConversion(
-                v => System.Text.Json.JsonSerializer.Serialize(v, (System.Text.Json.JsonSerializerOptions?)null),
-                v => string.IsNullOrEmpty(v) ? new List<int>() : System.Text.Json.JsonSerializer.Deserialize<List<int>>(v, (System.Text.Json.JsonSerializerOptions?)null) ?? new List<int>());
+        var intListComparer = new ValueComparer<List<int>>(
+            (c1, c2) => c1 != null && c2 != null ? c1.SequenceEqual(c2) : c1 == c2,
+            c => c.Aggregate(0, (hash, v) => HashCode.Combine(hash, v.GetHashCode())),
+            c => c.ToList());
 
-        builder.Property(g => g.TeamBBanHeroIds)
+        var teamABans = builder.Property(g => g.TeamABanHeroIds)
             .HasColumnType("jsonb")
             .HasConversion(
                 v => System.Text.Json.JsonSerializer.Serialize(v, (System.Text.Json.JsonSerializerOptions?)null),
                 v => string.IsNullOrEmpty(v) ? new List<int>() : System.Text.Json.JsonSerializer.Deserialize<List<int>>(v, (System.Text.Json.JsonSerializerOptions?)null) ?? new List<int>());
+        teamABans.Metadata.SetValueComparer(intListComparer);
+
+        var teamBBans = builder.Property(g => g.TeamBBanHeroIds)
+            .HasColumnType("jsonb")
+            .HasConversion(
+                v => System.Text.Json.JsonSerializer.Serialize(v, (System.Text.Json.JsonSerializerOptions?)null),
+                v => string.IsNullOrEmpty(v) ? new List<int>() : System.Text.Json.JsonSerializer.Deserialize<List<int>>(v, (System.Text.Json.JsonSerializerOptions?)null) ?? new List<int>());
+        teamBBans.Metadata.SetValueComparer(intListComparer);
 
         builder.Property(g => g.TeamARoshanKills)
             .HasDefaultValue(0);

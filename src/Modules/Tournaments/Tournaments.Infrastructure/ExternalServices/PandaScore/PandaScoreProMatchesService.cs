@@ -48,7 +48,6 @@ public class PandaScoreProMatchesService : IProMatchesService
             return new ProMatchesOverviewDto(
                 IsConfigured: false,
                 FetchedAtUtc: DateTime.UtcNow,
-                LiveMatches: [],
                 Tournaments: []
             );
         }
@@ -92,7 +91,7 @@ public class PandaScoreProMatchesService : IProMatchesService
             .Where(m => m is not null)
             .Select(m => m!)
             .OrderBy(m => m.Tier == "S" ? 0 : 1)
-            .ThenBy(m => m.ScheduledAtUtc ?? DateTime.MaxValue)
+            .ThenBy(m => m.Match.ScheduledAtUtc ?? DateTime.MaxValue)
             .ToList();
 
         var upcomingMatches = rawUpcoming
@@ -105,7 +104,7 @@ public class PandaScoreProMatchesService : IProMatchesService
             .Where(m => m is not null)
             .Select(m => m!)
             .OrderBy(m => m.Tier == "S" ? 0 : 1)
-            .ThenBy(m => m.ScheduledAtUtc ?? DateTime.MaxValue)
+            .ThenBy(m => m.Match.ScheduledAtUtc ?? DateTime.MaxValue)
             .ToList();
 
         var tournaments = PandaScoreProMatchesMapper.BuildTournamentGroups(rawTournaments, liveMatches, upcomingMatches);
@@ -113,7 +112,6 @@ public class PandaScoreProMatchesService : IProMatchesService
         return new ProMatchesOverviewDto(
             IsConfigured: true,
             FetchedAtUtc: nowUtc,
-            LiveMatches: liveMatches,
             Tournaments: tournaments
         );
     }

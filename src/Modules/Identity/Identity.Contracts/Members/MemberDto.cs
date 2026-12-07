@@ -22,5 +22,7 @@ public record MemberDto(
     bool IsActive = true,
     string? StatusReason = null,
     bool IsTournamentEligible = true,
-    bool IsRootOwner = false
+    bool IsRootOwner = false,
+    string? TwitchLogin = null,
+    string? TwitchChannelUrl = null
 );

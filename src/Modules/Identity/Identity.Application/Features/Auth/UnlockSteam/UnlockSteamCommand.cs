@@ -4,4 +4,4 @@ using MediatR;
 
 namespace Identity.Application.Features.Auth.UnlockSteam;
 
-public record UnlockSteamCommand(Guid TargetUserId) : IRequest<Result<UserDto>>;
+public record UnlockSteamCommand(Guid TargetUserId) : IRequest<Result<SteamLinkStatusDto>>;

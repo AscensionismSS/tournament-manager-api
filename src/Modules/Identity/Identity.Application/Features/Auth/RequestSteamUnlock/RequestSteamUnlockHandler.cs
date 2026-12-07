@@ -37,9 +37,19 @@ public class RequestSteamUnlockHandler : IRequestHandler<RequestSteamUnlockComma
             return Result.Failure<RecoveryActionResponseDto>("Usuário não encontrado.");
         }
 
+        if (!user.IsActive)
+        {
+            return Result.Failure<RecoveryActionResponseDto>("Sua conta está desativada.");
+        }
+
         if (!user.IsSteamLocked && !user.SteamId.HasValue)
         {
             return Result.Failure<RecoveryActionResponseDto>("Você ainda não possui uma conta Steam vinculada para solicitar troca.");
+        }
+
+        if (await _recoveryRepository.HasActiveTokenAsync(user.Id, RecoveryTokenType.SteamUnlockRequest, cancellationToken))
+        {
+            return Result.Failure<RecoveryActionResponseDto>("Você já possui uma solicitação de desbloqueio de Steam pendente em análise.");
         }
 
         var token = new AccountRecoveryToken(

@@ -10,4 +10,4 @@ public record RegisterWithInvitationCommand(
     string DisplayName,
     string? Email = null,
     ulong? SteamId = null
-) : IRequest<Result<AuthResponseDto>>;
+) : IRequest<Result<AuthSessionDto>>;

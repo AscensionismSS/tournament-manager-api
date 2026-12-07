@@ -83,6 +83,11 @@ public class UpdateGameWalkoverHandler : IRequestHandler<UpdateGameWalkoverComma
 
         var wasCompleted = series.Status == MatchSeriesStatus.Completed;
 
+        if (existingGame != null)
+        {
+            series.EnsureCanUpdateGameWinner(request.GameNumber, request.WinnerTeamId);
+        }
+
         // Se a série estava concluída e estamos editando um jogo existente, desfaz a progressão anterior com verificação de segurança downstream
         if (existingGame != null && wasCompleted && _progressionService != null)
         {

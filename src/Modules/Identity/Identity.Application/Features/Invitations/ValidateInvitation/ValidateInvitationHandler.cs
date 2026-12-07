@@ -47,7 +47,6 @@ public class ValidateInvitationHandler : IRequestHandler<ValidateInvitationQuery
 
         return Result.Success(new ValidateInvitationDto(
             IsValid: true,
-            Email: EmailMasker.Mask(invitation.Email),
             TargetRole: invitation.TargetRole.ToString()
         ));
     }

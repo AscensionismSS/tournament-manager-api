@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using BuildingBlocks.Domain;
 using Identity.Domain.Entities;
 using Identity.Domain.Repositories;
 
@@ -21,6 +22,13 @@ public class InMemoryUserRepository : IUserRepository
         return Task.FromResult(user);
     }
 
+    public Task<User?> GetByDisplayNameAsync(string displayName, CancellationToken ct = default)
+    {
+        string normalized = displayName.Trim().ToLowerInvariant();
+        var user = _users.Values.FirstOrDefault(u => u.DisplayName.Equals(normalized, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(user);
+    }
+
     public Task<User?> GetByIdentifierAsync(string identifier, CancellationToken ct = default)
     {
         string normalized = identifier.Trim().ToLowerInvariant();
@@ -34,6 +42,34 @@ public class InMemoryUserRepository : IUserRepository
     {
         var user = _users.Values.FirstOrDefault(u => u.SteamId == steamId);
         return Task.FromResult(user);
+    }
+
+    public Task<User?> GetByTwitchLoginAsync(string twitchLogin, CancellationToken ct = default)
+    {
+        var normalized = twitchLogin.Trim().ToLowerInvariant();
+        var user = _users.Values.FirstOrDefault(u => string.Equals(u.TwitchLogin, normalized, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(user);
+    }
+
+    public Task<IReadOnlyList<User>> GetActiveStreamersAsync(CancellationToken ct = default)
+    {
+        IReadOnlyList<User> list = _users.Values
+            .Where(u => u.IsActive && !string.IsNullOrWhiteSpace(u.TwitchLogin) && u.ShowInTsurusLive)
+            .ToList();
+        return Task.FromResult(list);
+    }
+
+    public Task TouchTwitchLastLiveAtAsync(IReadOnlyCollection<Guid> userIds, DateTime lastLiveAtUtc, CancellationToken ct = default)
+    {
+        foreach (var id in userIds)
+        {
+            if (_users.TryGetValue(id, out var user))
+            {
+                user.MarkTwitchLiveDetected(lastLiveAtUtc);
+            }
+        }
+
+        return Task.CompletedTask;
     }
 
     public Task<bool> ExistsByEmailAsync(string email, CancellationToken ct = default)
@@ -64,6 +100,17 @@ public class InMemoryUserRepository : IUserRepository
 
     public Task UpdateAsync(User user, CancellationToken ct = default)
     {
+        if (!string.IsNullOrWhiteSpace(user.TwitchLogin))
+        {
+            var conflict = _users.Values.Any(u =>
+                u.Id != user.Id
+                && string.Equals(u.TwitchLogin, user.TwitchLogin, StringComparison.OrdinalIgnoreCase));
+            if (conflict)
+            {
+                throw new DomainException("Este canal da Twitch já está vinculado a outro membro da plataforma.");
+            }
+        }
+
         _users[user.Id] = user;
         return Task.CompletedTask;
     }

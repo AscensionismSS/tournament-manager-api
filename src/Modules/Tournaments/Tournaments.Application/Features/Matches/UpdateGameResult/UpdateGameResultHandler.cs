@@ -1,6 +1,7 @@
 using BuildingBlocks.Domain;
 using MediatR;
 using Tournaments.Application.Common.Interfaces;
+using Tournaments.Domain.Entities;
 using Tournaments.Domain.Enums;
 using Tournaments.Domain.Repositories;
 
@@ -91,6 +92,9 @@ public class UpdateGameResultHandler : IRequestHandler<UpdateGameResultCommand>,
         }
 
         var wasCompleted = series.Status == MatchSeriesStatus.Completed;
+
+        series.EnsureCanUpdateGameWinner(request.GameNumber, request.WinnerTeamId);
+        MatchGame.ValidateManualMetrics(request.DurationSeconds, request.TeamAKills, request.TeamBKills);
 
         // Se a série estava concluída e estamos editando um jogo existente, desfaz a progressão anterior
         if (wasCompleted && _progressionService != null)

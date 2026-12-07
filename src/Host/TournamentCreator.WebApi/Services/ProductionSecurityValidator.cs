@@ -8,6 +8,7 @@ public static class ProductionSecurityValidator
 {
     public const string RateLimitPolicyAuthStrict = "AuthStrict";
     public const string RateLimitPolicySteamPreview = "SteamPreview";
+    public const string RateLimitPolicyUploadStrict = "UploadStrict";
 
     private static readonly string[] DisallowedJwtSecrets =
     [
@@ -34,11 +35,12 @@ public static class ProductionSecurityValidator
         if (string.IsNullOrWhiteSpace(trimmed) ||
             trimmed.Length < 32 ||
             Encoding.UTF8.GetByteCount(trimmed) < 32 ||
+            trimmed.Distinct().Count() < 12 ||
             trimmed.Contains("CHANGE_ME", StringComparison.OrdinalIgnoreCase) ||
             DisallowedJwtSecrets.Any(d => string.Equals(trimmed, d, StringComparison.OrdinalIgnoreCase)))
         {
             throw new InvalidOperationException(
-                "Segurança Crítica: 'Jwt:SecretKey' deve possuir no mínimo 32 caracteres e não pode usar valores padrão de desenvolvimento em Produção. Defina a variável de ambiente 'Jwt__SecretKey'.");
+                "Segurança Crítica: 'Jwt:SecretKey' deve possuir no mínimo 32 caracteres com alta entropia e não pode usar valores padrão de desenvolvimento em Produção. Defina a variável de ambiente 'Jwt__SecretKey'.");
         }
     }
 
@@ -51,12 +53,152 @@ public static class ProductionSecurityValidator
 
         var trimmed = adminPassword?.Trim();
         if (string.IsNullOrWhiteSpace(trimmed) ||
-            trimmed.Length < 8 ||
+            trimmed.Length < 12 ||
             string.Equals(trimmed, "Admin123!", StringComparison.OrdinalIgnoreCase) ||
             trimmed.Contains("CHANGE_ME", StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
-                "Segurança Crítica: Para realizar o seed inicial de SuperAdmin em Produção, defina explicitamente 'AdminSeed__Password' com uma senha forte (mínimo 8 caracteres e diferente de 'Admin123!').");
+                "Segurança Crítica: Para realizar o seed inicial de SuperAdmin em Produção, defina explicitamente 'AdminSeed__Password' com uma senha forte (mínimo 12 caracteres e diferente de 'Admin123!').");
+        }
+    }
+
+    public static string? NormalizePostgresConnectionString(string? connectionString)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString))
+            return connectionString;
+
+        var trimmed = connectionString.Trim();
+        if (!trimmed.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) &&
+            !trimmed.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase))
+        {
+            return connectionString;
+        }
+
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) || string.IsNullOrWhiteSpace(uri.Host))
+            return connectionString;
+
+        var csb = new System.Data.Common.DbConnectionStringBuilder
+        {
+            ["Host"] = uri.Host,
+            ["Port"] = uri.Port > 0 ? uri.Port : 5432
+        };
+
+        var database = Uri.UnescapeDataString(uri.AbsolutePath.Trim('/'));
+        if (!string.IsNullOrWhiteSpace(database))
+        {
+            csb["Database"] = database;
+        }
+
+        if (!string.IsNullOrEmpty(uri.UserInfo))
+        {
+            var sepIndex = uri.UserInfo.IndexOf(':');
+            if (sepIndex >= 0)
+            {
+                var username = Uri.UnescapeDataString(uri.UserInfo[..sepIndex]);
+                var password = Uri.UnescapeDataString(uri.UserInfo[(sepIndex + 1)..]);
+                if (!string.IsNullOrEmpty(username))
+                    csb["Username"] = username;
+                if (!string.IsNullOrEmpty(password))
+                    csb["Password"] = password;
+            }
+            else
+            {
+                var username = Uri.UnescapeDataString(uri.UserInfo);
+                if (!string.IsNullOrEmpty(username))
+                    csb["Username"] = username;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(uri.Query))
+        {
+            var pairs = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries);
+            foreach (var pair in pairs)
+            {
+                var eqIndex = pair.IndexOf('=');
+                if (eqIndex <= 0)
+                    continue;
+
+                var key = Uri.UnescapeDataString(pair[..eqIndex]).Trim().ToLowerInvariant();
+                var value = Uri.UnescapeDataString(pair[(eqIndex + 1)..]).Trim();
+                if (string.IsNullOrWhiteSpace(value))
+                    continue;
+
+                switch (key)
+                {
+                    case "sslmode":
+                        csb["Ssl Mode"] = value.ToLowerInvariant() switch
+                        {
+                            "require" => "Require",
+                            "verify-full" => "VerifyFull",
+                            "verify-ca" => "VerifyCA",
+                            "disable" => "Disable",
+                            "prefer" => "Prefer",
+                            "allow" => "Allow",
+                            _ => value
+                        };
+                        break;
+                    case "channel_binding":
+                        csb["Channel Binding"] = value.ToLowerInvariant() switch
+                        {
+                            "require" => "Require",
+                            "disable" => "Disable",
+                            "prefer" => "Prefer",
+                            _ => value
+                        };
+                        break;
+                    case "connect_timeout":
+                        csb["Timeout"] = value;
+                        break;
+                }
+            }
+        }
+
+        return csb.ConnectionString;
+    }
+
+    public static void ValidateDatabaseConnectionString(string? connectionString, bool isDevelopment)
+    {
+        if (isDevelopment)
+            return;
+
+        var normalized = NormalizePostgresConnectionString(connectionString);
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            throw new InvalidOperationException(
+                "Segurança Crítica: 'ConnectionStrings:TournamentsDatabase' deve ser configurada explicitamente em Produção.");
+        }
+
+        System.Data.Common.DbConnectionStringBuilder csb;
+        try
+        {
+            csb = new System.Data.Common.DbConnectionStringBuilder
+            {
+                ConnectionString = normalized
+            };
+        }
+        catch (ArgumentException ex)
+        {
+            throw new InvalidOperationException(
+                "Segurança Crítica: 'ConnectionStrings:TournamentsDatabase' possui formato inválido em Produção.", ex);
+        }
+
+        string? password = null;
+        if (csb.TryGetValue("Password", out var pwdObj))
+        {
+            password = pwdObj?.ToString()?.Trim();
+        }
+        else if (csb.TryGetValue("Pwd", out var pwdShortObj))
+        {
+            password = pwdShortObj?.ToString()?.Trim();
+        }
+
+        if (string.IsNullOrWhiteSpace(password) ||
+            string.Equals(password, "postgres", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(password, "password", StringComparison.OrdinalIgnoreCase) ||
+            password.Contains("CHANGE_ME", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "Segurança Crítica: A senha do banco em 'ConnectionStrings:TournamentsDatabase' não pode estar vazia nem usar valores padrão ('postgres'/'CHANGE_ME') em Produção.");
         }
     }
 
@@ -111,7 +253,7 @@ public static class ProductionSecurityValidator
 
         if (allowedOrigins is null)
         {
-            policy.SetIsOriginAllowed(_ => true)
+            policy.SetIsOriginAllowed(IsLoopbackOrigin)
                   .AllowAnyHeader()
                   .AllowAnyMethod()
                   .AllowCredentials();

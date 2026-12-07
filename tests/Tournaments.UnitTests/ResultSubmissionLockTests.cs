@@ -342,7 +342,7 @@ public class ResultSubmissionLockTests
         var teamA = new DraftTeam(Guid.NewGuid(), "Captain A");
         var teamB = new DraftTeam(Guid.NewGuid(), "Captain B");
 
-        var ex = Assert.Throws<DomainException>(() =>
+        var ex = Assert.Throws<ForbiddenDomainException>(() =>
             validator.ValidateCallerPermission(null, teamA, teamB, isAdmin: false));
 
         Assert.Contains("Apenas os capitães", ex.Message);

@@ -53,7 +53,7 @@ public class CompleteDraftHandler : IRequestHandler<CompleteDraftCommand, DraftS
         var snapshot = DraftSnapshotMapper.ToSnapshotDto(session);
         await _notifier.NotifyDraftCompletedAsync(
             session.TournamentId,
-            new DraftCompletedEventDto(session.Id, session.TournamentId, session.DraftVersion),
+            new DraftCompletedEventDto(session.Id, session.TournamentId, session.DraftVersion, tournament?.Name),
             cancellationToken);
 
         return snapshot;

@@ -1,10 +1,11 @@
 using MediatR;
 using Tournaments.Contracts.Tournaments;
+using Tournaments.Domain.Entities;
 using Tournaments.Domain.Repositories;
 
 namespace Tournaments.Application.Features.Tournaments.GetTournaments;
 
-public class GetTournamentsHandler : IRequestHandler<GetTournamentsQuery, IReadOnlyList<TournamentDto>>
+public class GetTournamentsHandler : IRequestHandler<GetTournamentsQuery, IReadOnlyList<TournamentSummaryDto>>
 {
     private readonly ITournamentRepository _tournamentRepository;
     private readonly IDraftSessionRepository? _draftRepository;
@@ -17,7 +18,7 @@ public class GetTournamentsHandler : IRequestHandler<GetTournamentsQuery, IReadO
         _draftRepository = draftRepository;
     }
 
-    public async Task<IReadOnlyList<TournamentDto>> Handle(GetTournamentsQuery request, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<TournamentSummaryDto>> Handle(GetTournamentsQuery request, CancellationToken cancellationToken)
     {
         var tournaments = await _tournamentRepository.GetAllAsync(cancellationToken);
 
@@ -26,17 +27,35 @@ public class GetTournamentsHandler : IRequestHandler<GetTournamentsQuery, IReadO
             tournaments = tournaments.Where(t => t.Status == request.Status.Value).ToList();
         }
 
-        var result = new List<TournamentDto>();
-        foreach (var t in tournaments.OrderByDescending(t => t.CreatedAtUtc))
+        var ordered = tournaments.OrderByDescending(t => t.CreatedAtUtc).ToList();
+
+        IReadOnlyDictionary<Guid, DraftSession>? sessionsById = null;
+        if (_draftRepository != null)
+        {
+            var draftIds = ordered
+                .Where(t => t.DraftSessionId.HasValue)
+                .Select(t => t.DraftSessionId!.Value)
+                .Distinct()
+                .ToList();
+
+            if (draftIds.Count > 0)
+            {
+                sessionsById = await _draftRepository.GetByIdsAsync(draftIds, cancellationToken);
+            }
+        }
+
+        var result = new List<TournamentSummaryDto>(ordered.Count);
+        foreach (var t in ordered)
         {
             int? playerCount = null;
-            if (t.DraftSessionId.HasValue && _draftRepository != null)
+            if (t.DraftSessionId.HasValue &&
+                sessionsById != null &&
+                sessionsById.TryGetValue(t.DraftSessionId.Value, out var session))
             {
-                var session = await _draftRepository.GetByIdAsync(t.DraftSessionId.Value, cancellationToken);
-                playerCount = session?.PlayerPool.Count;
+                playerCount = session.TotalParticipantsCount;
             }
 
-            result.Add(t.ToDto(playerCount));
+            result.Add(t.ToSummaryDto(playerCount));
         }
 
         return result;

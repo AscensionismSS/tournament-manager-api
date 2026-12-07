@@ -1,4 +1,5 @@
 using Tournaments.Contracts.Draft;
+using Tournaments.Contracts.Tournaments;
 using Tournaments.Domain.Entities;
 using Tournaments.Domain.Enums;
 using Tournaments.Domain.Services;
@@ -40,7 +41,7 @@ public static class DraftSnapshotMapper
             .ToList();
 
         int minRequired = session.TargetTeamCount * 5;
-        int totalPlayers = session.PlayerPool.Count + session.Teams.Sum(t => (t.CaptainId.HasValue ? 1 : 0) + t.Starters.Count + t.Reserves.Count);
+        int totalPlayers = session.TotalParticipantsCount;
         bool canStartDraft = totalPlayers >= minRequired;
         bool allCaptainsAssigned = session.Teams.Count == session.TargetTeamCount && session.Teams.All(t => t.CaptainId.HasValue);
         int totalStarterPicks = SnakeDraftCalculator.GetTotalStarterPicks(session.TargetTeamCount);
@@ -69,15 +70,7 @@ public static class DraftSnapshotMapper
 
     public static DraftPlayerDto ToDto(this DraftPlayer player)
     {
-        string? friendId = null;
-        string? steamUrl = null;
-        if (ulong.TryParse(player.ExternalUserId, out var steam64) &&
-            steam64 > 76561197960265728UL &&
-            steam64 <= 76561197960265728UL + uint.MaxValue)
-        {
-            friendId = ((uint)(steam64 - 76561197960265728UL)).ToString();
-            steamUrl = $"https://steamcommunity.com/profiles/{steam64}";
-        }
+        var (friendId, steamUrl) = ResolveSteamLinks(player.ExternalUserId);
 
         return new DraftPlayerDto(
             player.Id,
@@ -86,10 +79,41 @@ public static class DraftSnapshotMapper
             player.Roles,
             player.PreferredRole,
             player.RankTier,
-            null,
             player.AvatarUrl,
             friendId,
             steamUrl
         );
+    }
+
+    public static TournamentRegisteredPlayerDto ToRegisteredPlayerDto(this DraftPlayer player)
+    {
+        var (friendId, steamUrl) = ResolveSteamLinks(player.ExternalUserId);
+
+        return new TournamentRegisteredPlayerDto(
+            player.Id,
+            player.Name,
+            player.ExternalUserId,
+            player.Roles,
+            player.PreferredRole,
+            player.RankTier,
+            player.AvatarUrl,
+            friendId,
+            steamUrl
+        );
+    }
+
+    private static (string? FriendId, string? SteamProfileUrl) ResolveSteamLinks(string? externalUserId)
+    {
+        if (ulong.TryParse(externalUserId, out var steam64) &&
+            steam64 > 76561197960265728UL &&
+            steam64 <= 76561197960265728UL + uint.MaxValue)
+        {
+            return (
+                ((uint)(steam64 - 76561197960265728UL)).ToString(),
+                $"https://steamcommunity.com/profiles/{steam64}"
+            );
+        }
+
+        return (null, null);
     }
 }

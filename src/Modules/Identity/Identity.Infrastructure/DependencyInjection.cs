@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using Identity.Application.Common.Interfaces;
 using Identity.Domain.Repositories;
@@ -7,9 +8,11 @@ using Identity.Infrastructure.Repositories;
 using Identity.Infrastructure.Security;
 using Identity.Infrastructure.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
@@ -21,12 +24,12 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration? configuration = null)
     {
-        var defaultSecretKey = new JwtOptions().SecretKey;
+        var ephemeralDevSecretKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
         var fallbackJwtOptions = new JwtOptions();
         configuration?.GetSection(JwtOptions.SectionName).Bind(fallbackJwtOptions);
         if (string.IsNullOrWhiteSpace(fallbackJwtOptions.SecretKey))
         {
-            fallbackJwtOptions.SecretKey = defaultSecretKey;
+            fallbackJwtOptions.SecretKey = ephemeralDevSecretKey;
         }
 
         services.AddOptions<JwtOptions>()
@@ -41,7 +44,7 @@ public static class DependencyInjection
                 resolvedConfig?.GetSection(JwtOptions.SectionName).Bind(opt);
                 if (string.IsNullOrWhiteSpace(opt.SecretKey))
                 {
-                    opt.SecretKey = defaultSecretKey;
+                    opt.SecretKey = ephemeralDevSecretKey;
                 }
             });
 
@@ -63,11 +66,9 @@ public static class DependencyInjection
             {
                 OnMessageReceived = context =>
                 {
-                    var accessToken = context.Request.Query["access_token"];
-                    var path = context.HttpContext.Request.Path;
-                    if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs"))
+                    if (JwtQueryTokenExtractor.TryExtractRealtimeToken(context.Request, out var extractedToken))
                     {
-                        context.Token = accessToken;
+                        context.Token = extractedToken;
                     }
                     return Task.CompletedTask;
                 },
@@ -93,7 +94,7 @@ public static class DependencyInjection
                             var user = await userRepo.GetByIdAsync(userId, ct);
                             return user is null
                                 ? new UserAuthSnapshot(Exists: false, IsActive: false, Role: string.Empty)
-                                : new UserAuthSnapshot(Exists: true, IsActive: user.IsActive, Role: user.Role.ToString());
+                                : new UserAuthSnapshot(Exists: true, IsActive: user.IsActive, Role: user.Role.ToString(), PasswordChangedAtUtc: user.PasswordChangedAtUtc);
                         },
                         context.HttpContext.RequestAborted);
 
@@ -103,6 +104,19 @@ public static class DependencyInjection
                         context.HttpContext.Items["JwtAuthFailureDetail"] = deactivatedMsg;
                         context.Fail(deactivatedMsg);
                         return;
+                    }
+
+                    if (snapshot.PasswordChangedAtUtc.HasValue)
+                    {
+                        var pwdIatClaim = context.Principal?.FindFirst("pwd_iat")?.Value;
+                        if (!long.TryParse(pwdIatClaim, out var issuedTicks) ||
+                            issuedTicks < snapshot.PasswordChangedAtUtc.Value.Ticks)
+                        {
+                            const string revokedMsg = "Sua sessão foi encerrada após alteração de senha. Faça login novamente.";
+                            context.HttpContext.Items["JwtAuthFailureDetail"] = revokedMsg;
+                            context.Fail(revokedMsg);
+                            return;
+                        }
                     }
 
                     // Sincroniza o Role atual do banco no ClaimsPrincipal para evitar privilégios defasados em JWT de 30 dias
@@ -174,16 +188,23 @@ public static class DependencyInjection
                 bearerOpts.TokenValidationParameters = BuildTokenValidationParameters(jwtOptsAccessor.Value);
             });
 
-        services.AddAuthorization();
+        services.AddAuthorization(options =>
+        {
+            options.FallbackPolicy = new AuthorizationPolicyBuilder()
+                .RequireAuthenticatedUser()
+                .Build();
+        });
         services.AddMemoryCache();
         services.AddSingleton<IUserAuthStateCache, MemoryUserAuthStateCache>();
 
         var connectionString = configuration?.GetConnectionString("TournamentsDatabase")
-            ?? "Host=localhost;Database=TournamentEngineDb;Username=postgres;Password=postgres";
+            ?? "Host=localhost;Database=TournamentEngineDb";
 
         services.AddDbContext<IdentityDbContext>(options =>
         {
-            options.UseNpgsql(connectionString);
+            options.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory_Identity"));
         });
 
         services.AddHttpContextAccessor();
@@ -220,6 +241,26 @@ public static class DependencyInjection
             client.DefaultRequestHeaders.Add("User-Agent", "TournamentCreator/1.0");
         });
 
+        var fallbackTwitchOptions = new TwitchOptions();
+        configuration?.GetSection(TwitchOptions.SectionName).Bind(fallbackTwitchOptions);
+
+        services.AddOptions<TwitchOptions>()
+            .Configure<IServiceProvider>((opt, sp) =>
+            {
+                opt.ClientId = fallbackTwitchOptions.ClientId;
+                opt.ClientSecret = fallbackTwitchOptions.ClientSecret;
+                opt.LiveCacheSeconds = fallbackTwitchOptions.LiveCacheSeconds;
+
+                var resolvedConfig = sp.GetService<IConfiguration>() ?? configuration;
+                resolvedConfig?.GetSection(TwitchOptions.SectionName).Bind(opt);
+            });
+
+        services.AddHttpClient<ITwitchLiveStatusService, TwitchHelixLiveStatusService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+            client.DefaultRequestHeaders.Add("User-Agent", "TournamentCreator/1.0");
+        });
+
         services.AddScoped<IUserRepository, EfUserRepository>();
         services.AddScoped<IInvitationRepository, EfInvitationRepository>();
         services.AddScoped<IAccountRecoveryRepository, EfAccountRecoveryRepository>();
@@ -232,6 +273,7 @@ public static class DependencyInjection
         {
             ValidateIssuerSigningKey = true,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtOptions.SecretKey)),
+            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
             ValidateIssuer = true,
             ValidIssuer = jwtOptions.Issuer,
             ValidateAudience = true,

@@ -7,4 +7,4 @@ public record LockResultSubmissionCommand(
     Guid TournamentId,
     string? Reason,
     string AdminId
-) : IRequest<TournamentDto>;
+) : IRequest<TournamentResultLockDto>;

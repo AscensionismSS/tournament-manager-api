@@ -7,7 +7,6 @@ public record DraftPlayerDto(
     IReadOnlyList<string>? Roles = null,
     string? PreferredRole = null,
     int? RankTier = null,
-    int? LeaderboardRank = null,
     string? AvatarUrl = null,
     string? DotaFriendId = null,
     string? SteamProfileUrl = null

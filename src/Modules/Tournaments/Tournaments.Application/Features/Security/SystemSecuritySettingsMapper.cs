@@ -22,4 +22,16 @@ public static class SystemSecuritySettingsMapper
             settings.IsDraftPicksLocked
         );
     }
+
+    public static PublicSecurityStatusDto ToPublicDto(this SystemSecuritySettings settings)
+    {
+        return new PublicSecurityStatusDto(
+            settings.MaintenanceMode,
+            settings.Message,
+            settings.IsResultSubmissionLocked,
+            settings.IsTournamentRegistrationLocked,
+            settings.IsTournamentCreationLocked,
+            settings.IsDraftPicksLocked
+        );
+    }
 }

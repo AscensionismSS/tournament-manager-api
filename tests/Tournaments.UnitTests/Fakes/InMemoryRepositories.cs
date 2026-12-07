@@ -55,6 +55,27 @@ public class InMemoryDraftSessionRepository : IDraftSessionRepository
         return Task.FromResult(session);
     }
 
+    public Task<IReadOnlyList<DraftSession>> GetAllAsync(CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<DraftSession> list = _storage.Values.ToList();
+        return Task.FromResult(list);
+    }
+
+    public Task<IReadOnlyDictionary<Guid, DraftSession>> GetByIdsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken = default)
+    {
+        var result = new Dictionary<Guid, DraftSession>(ids.Count);
+        foreach (var id in ids)
+        {
+            if (_storage.TryGetValue(id, out var session))
+            {
+                result[id] = session;
+            }
+        }
+        return Task.FromResult<IReadOnlyDictionary<Guid, DraftSession>>(result);
+    }
+
     public Task AddAsync(DraftSession session, CancellationToken cancellationToken = default)
     {
         _storage[session.Id] = session;
@@ -87,6 +108,12 @@ public class InMemoryMatchSeriesRepository : IMatchSeriesRepository
     public Task<IReadOnlyList<MatchSeries>> GetByTournamentIdAsync(Guid tournamentId, CancellationToken cancellationToken = default)
     {
         IReadOnlyList<MatchSeries> list = _storage.Values.Where(s => s.TournamentId == tournamentId).ToList();
+        return Task.FromResult(list);
+    }
+
+    public Task<IReadOnlyList<MatchSeries>> GetAllAsync(CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<MatchSeries> list = _storage.Values.ToList();
         return Task.FromResult(list);
     }
 

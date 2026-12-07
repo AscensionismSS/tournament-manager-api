@@ -35,7 +35,7 @@ public class AuthController : ControllerBase
     [AllowAnonymous]
     [EnableRateLimiting(ProductionSecurityValidator.RateLimitPolicyAuthStrict)]
     [HttpPost("login")]
-    public async Task<ActionResult<AuthResponseDto>> Login(
+    public async Task<ActionResult<AuthSessionDto>> Login(
         [FromBody] LoginApiRequest request,
         CancellationToken ct)
     {
@@ -46,7 +46,7 @@ public class AuthController : ControllerBase
     [AllowAnonymous]
     [EnableRateLimiting(ProductionSecurityValidator.RateLimitPolicyAuthStrict)]
     [HttpPost("register-invite")]
-    public async Task<ActionResult<AuthResponseDto>> RegisterWithInvite(
+    public async Task<ActionResult<AuthSessionDto>> RegisterWithInvite(
         [FromBody] RegisterWithInviteApiRequest request,
         CancellationToken ct)
     {
@@ -79,7 +79,7 @@ public class AuthController : ControllerBase
 
     [Authorize]
     [HttpGet("me")]
-    public async Task<ActionResult<UserDto>> GetCurrentUser(CancellationToken ct)
+    public async Task<ActionResult<CurrentUserProfileDto>> GetCurrentUser(CancellationToken ct)
     {
         var result = await _sender.Send(new GetCurrentUserQuery(), ct);
         return result.ToActionResult("Usuário Não Encontrado", StatusCodes.Status404NotFound);
@@ -88,7 +88,7 @@ public class AuthController : ControllerBase
     [Authorize]
     [EnableRateLimiting(ProductionSecurityValidator.RateLimitPolicySteamPreview)]
     [HttpPost("link-steam")]
-    public async Task<ActionResult<UserDto>> LinkSteam(
+    public async Task<ActionResult<SteamLinkStatusDto>> LinkSteam(
         [FromBody] LinkSteamApiRequest request,
         CancellationToken ct)
     {
@@ -98,7 +98,7 @@ public class AuthController : ControllerBase
 
     [Authorize(Roles = "SuperAdmin")]
     [HttpPost("users/{userId:guid}/unlock-steam")]
-    public async Task<ActionResult<UserDto>> UnlockSteam(
+    public async Task<ActionResult<SteamLinkStatusDto>> UnlockSteam(
         Guid userId,
         CancellationToken ct)
     {
@@ -108,7 +108,7 @@ public class AuthController : ControllerBase
 
     [Authorize]
     [HttpPut("roles")]
-    public async Task<ActionResult<UserDto>> UpdateRoles(
+    public async Task<ActionResult<UserRolesDto>> UpdateRoles(
         [FromBody] UpdateRolesApiRequest request,
         CancellationToken ct)
     {
@@ -189,6 +189,7 @@ public class AuthController : ControllerBase
     }
 
     [Authorize]
+    [EnableRateLimiting(ProductionSecurityValidator.RateLimitPolicyAuthStrict)]
     [HttpPost("request-steam-unlock")]
     public async Task<ActionResult<RecoveryActionResponseDto>> RequestSteamUnlock(
         [FromBody] RequestSteamUnlockApiRequest? request,
@@ -217,6 +218,34 @@ public class AuthController : ControllerBase
     {
         var result = await _sender.Send(new Identity.Application.Features.Auth.RejectSteamUnlock.RejectSteamUnlockCommand(id, request?.Reason), ct);
         return result.ToActionResult("Falha ao Recusar Troca de Steam");
+    }
+
+    [Authorize]
+    [HttpPut("twitch")]
+    public async Task<ActionResult<TwitchLinkStatusDto>> UpdateTwitchChannel(
+        [FromBody] UpdateTwitchChannelApiRequest request,
+        CancellationToken ct)
+    {
+        var result = await _sender.Send(new Identity.Application.Features.Auth.UpdateTwitchChannel.UpdateTwitchChannelCommand(request.Channel, request.ShowInTsurusLive), ct);
+        return result.ToActionResult("Falha ao Atualizar Canal da Twitch");
+    }
+
+    [Authorize]
+    [HttpDelete("twitch")]
+    public async Task<ActionResult<TwitchLinkStatusDto>> RemoveTwitchChannel(CancellationToken ct)
+    {
+        var result = await _sender.Send(new Identity.Application.Features.Auth.UpdateTwitchChannel.UpdateTwitchChannelCommand(null, null), ct);
+        return result.ToActionResult("Falha ao Remover Canal da Twitch");
+    }
+
+    [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
+    [HttpDelete("users/{userId:guid}/twitch")]
+    public async Task<ActionResult<TwitchLinkStatusDto>> AdminRemoveTwitchChannel(
+        Guid userId,
+        CancellationToken ct)
+    {
+        var result = await _sender.Send(new Identity.Application.Features.Auth.AdminClearTwitchChannel.AdminClearTwitchChannelCommand(userId), ct);
+        return result.ToActionResult("Falha ao Remover Canal da Twitch do Usuário");
     }
 }
 

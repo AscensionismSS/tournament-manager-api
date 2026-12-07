@@ -1,6 +1,7 @@
 using BuildingBlocks.Domain;
 using MediatR;
 using Tournaments.Application.Common.Interfaces;
+using Tournaments.Domain.Entities;
 using Tournaments.Domain.Enums;
 using Tournaments.Domain.Repositories;
 
@@ -109,6 +110,9 @@ public class RecordManualResultHandler : IRequestHandler<RecordManualResultComma
 
         if (existingGame != null)
         {
+            series.EnsureCanUpdateGameWinner(request.GameNumber!.Value, request.WinnerTeamId);
+            MatchGame.ValidateManualMetrics(request.DurationSeconds, request.TeamAKills, request.TeamBKills);
+
             if (wasCompleted && _progressionService != null)
             {
                 await _progressionService.UndoProgressionOnlyAsync(series, cancellationToken);

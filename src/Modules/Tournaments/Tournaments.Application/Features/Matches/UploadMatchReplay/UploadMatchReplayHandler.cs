@@ -2,6 +2,7 @@ using BuildingBlocks.Domain;
 using MediatR;
 using Tournaments.Application.Common.Interfaces;
 using Tournaments.Application.Features.Matches.RecordReplayResult;
+using Tournaments.Contracts.Matches;
 using Tournaments.Contracts.Replay;
 using Tournaments.Domain.Repositories;
 

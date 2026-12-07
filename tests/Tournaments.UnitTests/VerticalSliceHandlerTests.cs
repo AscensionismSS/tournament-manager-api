@@ -402,7 +402,7 @@ public class VerticalSliceHandlerTests
         await tournamentRepo.UpdateAsync(tournament);
 
         // 1. Tentar renomear como capitão (não-admin) antes de completar o draft deve falhar
-        var exBeforeComplete = await Assert.ThrowsAsync<DomainException>(() =>
+        var exBeforeComplete = await Assert.ThrowsAsync<ForbiddenDomainException>(() =>
             renameHandler.Handle(new RenameTeamCommand(session.Id, targetTeam.Id, "Team Spirit", session.DraftVersion, IsAdmin: false), CancellationToken.None)
         );
         Assert.Contains("Apenas administradores do torneio têm permissão", exBeforeComplete.Message);
@@ -513,7 +513,7 @@ tournament.Start();
         var teamBeta = sessionA.Teams.First(t => t.CaptainId == p1.Id);
 
         // 2. Não-administrador tenta alterar qualquer time -> DEVE FALHAR (apenas Admin pode renomear)
-        var exNonAdmin = await Assert.ThrowsAsync<DomainException>(() =>
+        var exNonAdmin = await Assert.ThrowsAsync<ForbiddenDomainException>(() =>
             handler.Handle(new RenameTeamCommand(
                 sessionA.Id,
                 teamBeta.Id,
@@ -555,7 +555,7 @@ tournament.Start();
         var teamInTournamentB = sessionB.Teams.First();
 
         // Não-admin tenta alterar equipe no Torneio B -> DEVE FALHAR
-        var exOtherTournament = await Assert.ThrowsAsync<DomainException>(() =>
+        var exOtherTournament = await Assert.ThrowsAsync<ForbiddenDomainException>(() =>
             handler.Handle(new RenameTeamCommand(
                 sessionB.Id,
                 teamInTournamentB.Id,
@@ -691,9 +691,7 @@ tournament.Start();
         var response = await handler.Handle(new GetTournamentStandingsQuery(tournament.Id), CancellationToken.None);
 
         Assert.NotNull(response);
-        Assert.Equal(tournament.Id, response.TournamentId);
         Assert.Equal(4, response.Standings.Count);
-        Assert.True(response.Version >= 1);
 
         // 1º Lugar: Time C (4 pontos, 1V 1E 0D, saldo +2)
         Assert.Equal("Time C", response.Standings[0].TeamName);

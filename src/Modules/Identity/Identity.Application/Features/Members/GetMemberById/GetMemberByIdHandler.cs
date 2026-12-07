@@ -35,6 +35,11 @@ public class GetMemberByIdHandler : IRequestHandler<GetMemberByIdQuery, Result<M
         bool isAdminCaller = _currentUserService?.IsTournamentAdmin == true || _currentUserService?.IsSuperAdmin == true;
         bool isSelf = _currentUserService?.IsAuthenticated == true && _currentUserService.UserId == user.Id;
 
+        if (!user.IsActive && !isAdminCaller && !isSelf)
+        {
+            return Result.Failure<MemberDto>("Membro não encontrado.");
+        }
+
         return Result.Success(user.ToMemberDto(
             includeSensitiveData: isAdminCaller || isSelf,
             isRootOwner: (isAdminCaller || isSelf) && _rootOwnerService?.IsRootOwner(user) == true));

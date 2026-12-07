@@ -15,13 +15,11 @@ public record RecoveryRequestAdminDto(
     Guid UserId,
     string Email,
     string? DisplayName,
-    string Token,
     string Type,
     DateTime CreatedAtUtc,
     DateTime ExpiresAtUtc,
     bool IsUsed,
     DateTime? UsedAtUtc,
-    string ActionUrl,
     string? AvatarUrl = null,
     string? SteamId = null,
     string? PersonaName = null

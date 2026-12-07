@@ -28,6 +28,49 @@ public class EfDraftSessionRepository : IDraftSessionRepository
             .FirstOrDefaultAsync(s => s.TournamentId == tournamentId, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<DraftSession>> GetAllAsync(CancellationToken cancellationToken = default)
+    {
+        return await _dbContext.DraftSessions
+            .AsNoTracking()
+            .Include(s => s.Teams)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, DraftSession>> GetByIdsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken = default)
+    {
+        if (ids.Count == 0)
+            return new Dictionary<Guid, DraftSession>();
+
+        var sessions = await _dbContext.DraftSessions
+            .AsNoTracking()
+            .Include(s => s.Teams)
+            .Where(s => ids.Contains(s.Id))
+            .ToListAsync(cancellationToken);
+
+        return sessions.ToDictionary(s => s.Id);
+    }
+
+    public async Task<IReadOnlyList<DraftSession>> GetByPlayerAsync(
+        Guid playerId,
+        IReadOnlyCollection<string>? externalUserIds = null,
+        CancellationToken cancellationToken = default)
+    {
+        var extIds = externalUserIds?
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.Ordinal)
+            .ToList() ?? [];
+
+        return await _dbContext.DraftSessions
+            .AsNoTracking()
+            .Include(s => s.Teams)
+            .Where(s => s.Teams.Any(t =>
+                t.Starters.Any(p => p.Id == playerId || (extIds.Count > 0 && p.ExternalUserId != null && extIds.Contains(p.ExternalUserId))) ||
+                t.Reserves.Any(p => p.Id == playerId || (extIds.Count > 0 && p.ExternalUserId != null && extIds.Contains(p.ExternalUserId)))))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task AddAsync(DraftSession session, CancellationToken cancellationToken = default)
     {
         await _dbContext.DraftSessions.AddAsync(session, cancellationToken);
@@ -43,22 +86,7 @@ public class EfDraftSessionRepository : IDraftSessionRepository
             entry.State = EntityState.Modified;
         }
 
-        try
-        {
-            await _dbContext.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateConcurrencyException ex)
-        {
-            foreach (var dbEntry in ex.Entries)
-            {
-                var databaseValues = await dbEntry.GetDatabaseValuesAsync(cancellationToken);
-                if (databaseValues != null)
-                {
-                    dbEntry.OriginalValues.SetValues(databaseValues);
-                }
-            }
-            await _dbContext.SaveChangesAsync(cancellationToken);
-        }
+        await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
     public async Task DeleteAsync(DraftSession session, CancellationToken cancellationToken = default)
