@@ -50,6 +50,10 @@ public static class DependencyInjection
             .Configure<IConfiguration>((opt, config) =>
             {
                 config.GetSection(Tournaments.Infrastructure.ExternalServices.PandaScore.PandaScoreOptions.SectionName).Bind(opt);
+                if (string.IsNullOrWhiteSpace(opt.ApiKey))
+                {
+                    opt.ApiKey = config["PANDASCORE_API_KEY"] ?? string.Empty;
+                }
             });
         services.AddHttpClient<Tournaments.Application.Common.Interfaces.IProMatchesService, Tournaments.Infrastructure.ExternalServices.PandaScore.PandaScoreProMatchesService>(client =>
         {

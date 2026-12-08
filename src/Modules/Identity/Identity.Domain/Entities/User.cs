@@ -8,7 +8,7 @@ public partial class User : AggregateRoot<Guid>
 {
     public const int DisplayNameMinLength = 2;
     public const int DisplayNameMaxLength = 24;
-    public const string DisplayNamePattern = @"^[a-zA-Z0-9_-]+$";
+    public const string DisplayNamePattern = @"^[a-zA-Z0-9._-]+$";
 
     public const int TwitchLoginMinLength = 3;
     public const int TwitchLoginMaxLength = 25;
@@ -104,7 +104,7 @@ public partial class User : AggregateRoot<Guid>
             throw new DomainException($"O nick da plataforma deve ter entre {DisplayNameMinLength} e {DisplayNameMaxLength} caracteres.");
 
         if (!Regex.IsMatch(trimmed, DisplayNamePattern))
-            throw new DomainException("O nick da plataforma pode conter apenas letras, números, '-' e '_', sem espaços ou caracteres especiais.");
+            throw new DomainException("O nick da plataforma pode conter apenas letras, números, '.', '-' e '_', sem espaços ou caracteres especiais.");
 
         return trimmed;
     }

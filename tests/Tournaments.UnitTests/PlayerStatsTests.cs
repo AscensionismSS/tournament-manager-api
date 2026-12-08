@@ -214,8 +214,26 @@ public class PlayerStatsTests
     }
 
     [Theory]
+    [InlineData("eu.souza")]
+    [InlineData("Master Admin")]
+    public async Task PlayersController_WhenQueriedByLegacyDisplayNameWithDotOrSpace_ShouldResolveAndReturn200(string legacyNick)
+    {
+        var member = new MemberDto(
+            Guid.NewGuid(), "legacy@dota.local", legacyNick, null, null, null, null, null, null, null,
+            Array.Empty<string>(), null, "User", false, IsActive: true);
+
+        var controller = new PlayersController(new StubSender(member));
+
+        var okResult = await controller.GetStats(legacyNick, null, CancellationToken.None);
+        var okObject = Assert.IsType<OkObjectResult>(okResult.Result);
+        var dto = Assert.IsType<PlayerStatsDto>(okObject.Value);
+        Assert.Equal(legacyNick, dto.Profile.DisplayName);
+    }
+
+    [Theory]
     [InlineData("Gabriel_01", true)]
     [InlineData("Pro-Player", true)]
+    [InlineData("eu.souza", true)]
     [InlineData("Com Espaco", false)]
     [InlineData("Nick@Especial", false)]
     [InlineData("Nick/Barra", false)]

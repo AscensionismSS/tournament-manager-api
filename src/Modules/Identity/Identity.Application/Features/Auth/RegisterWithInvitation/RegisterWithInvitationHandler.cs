@@ -66,9 +66,9 @@ public class RegisterWithInvitationHandler : IRequestHandler<RegisterWithInvitat
             return Result.Failure<AuthSessionDto>("O nome de usuário/login deve ter no mínimo 2 caracteres.");
         }
 
-        if (!System.Text.RegularExpressions.Regex.IsMatch(trimmedDisplayName, @"^[a-zA-Z0-9_-]+$"))
+        if (!System.Text.RegularExpressions.Regex.IsMatch(trimmedDisplayName, User.DisplayNamePattern))
         {
-            return Result.Failure<AuthSessionDto>("O nick da plataforma pode conter apenas letras, números, '-' e '_', sem espaços ou caracteres especiais.");
+            return Result.Failure<AuthSessionDto>("O nick da plataforma pode conter apenas letras, números, '.', '-' e '_', sem espaços ou caracteres especiais.");
         }
 
         if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < AuthInputRules.PasswordMinLength)

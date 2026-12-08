@@ -99,7 +99,7 @@ public class GetTsurusLiveOverviewHandler : IRequestHandler<GetTsurusLiveOvervie
             .ToList();
 
         return new TsurusLiveOverviewDto(
-            IsLiveStatusConfigured: liveStatus.IsConfigured,
+            IsLiveStatusConfigured: true,
             SyncedAtUtc: liveStatus.SyncedAtUtc,
             LiveCount: liveNow.Count,
             TotalStreamers: streamers.Count,

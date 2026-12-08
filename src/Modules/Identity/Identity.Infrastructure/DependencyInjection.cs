@@ -253,6 +253,14 @@ public static class DependencyInjection
 
                 var resolvedConfig = sp.GetService<IConfiguration>() ?? configuration;
                 resolvedConfig?.GetSection(TwitchOptions.SectionName).Bind(opt);
+                if (string.IsNullOrWhiteSpace(opt.ClientId))
+                {
+                    opt.ClientId = resolvedConfig?["TWITCH_CLIENT_ID"] ?? string.Empty;
+                }
+                if (string.IsNullOrWhiteSpace(opt.ClientSecret))
+                {
+                    opt.ClientSecret = resolvedConfig?["TWITCH_CLIENT_SECRET"] ?? string.Empty;
+                }
             });
 
         services.AddHttpClient<ITwitchLiveStatusService, TwitchHelixLiveStatusService>(client =>

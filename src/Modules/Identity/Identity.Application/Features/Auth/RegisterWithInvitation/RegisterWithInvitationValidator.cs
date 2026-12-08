@@ -16,7 +16,7 @@ public class RegisterWithInvitationValidator : AbstractValidator<RegisterWithInv
             .NotEmpty().WithMessage("O nome de exibição é obrigatório.")
             .MinimumLength(User.DisplayNameMinLength).WithMessage($"O nome deve ter no mínimo {User.DisplayNameMinLength} caracteres.")
             .MaximumLength(User.DisplayNameMaxLength).WithMessage($"O nome deve ter no máximo {User.DisplayNameMaxLength} caracteres.")
-            .Matches(User.DisplayNamePattern).WithMessage("O nick da plataforma pode conter apenas letras, números, '-' e '_', sem espaços ou caracteres especiais.");
+            .Matches(User.DisplayNamePattern).WithMessage("O nick da plataforma pode conter apenas letras, números, '.', '-' e '_', sem espaços ou caracteres especiais.");
 
         RuleFor(x => x.Password)
             .NotEmpty().WithMessage("A senha é obrigatória.")

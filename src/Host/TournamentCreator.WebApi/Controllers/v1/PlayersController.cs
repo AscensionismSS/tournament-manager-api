@@ -155,8 +155,9 @@ public class PlayersController : ControllerBase
 
         var trimmedNick = nick?.Trim();
         if (string.IsNullOrWhiteSpace(trimmedNick)
-            || trimmedNick.Length is < 2 or > 24
-            || !System.Text.RegularExpressions.Regex.IsMatch(trimmedNick, @"^[a-zA-Z0-9_-]+$"))
+            || trimmedNick.Length is < 2 or > 100
+            || trimmedNick.Any(char.IsControl)
+            || Guid.TryParse(trimmedNick, out _))
         {
             return null;
         }
