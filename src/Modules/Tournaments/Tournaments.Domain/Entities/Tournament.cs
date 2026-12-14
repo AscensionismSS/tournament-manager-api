@@ -24,6 +24,8 @@ public class Tournament : AggregateRoot<Guid>
     public DateTime? ResultLockedAtUtc { get; private set; }
     public string? ResultLockedBy { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
+    public DateTime StartDateUtc { get; private set; }
+    public DateTime? EndDateUtc { get; private set; }
     public DateTime LastUpdatedAtUtc { get; private set; }
     public int Version { get; private set; }
 
@@ -37,10 +39,19 @@ public class Tournament : AggregateRoot<Guid>
         TournamentFormatConfig formatConfig,
         SeriesConfig seriesConfig,
         Guid? draftSessionId = null,
-        string? bannerUrl = null)
+        string? bannerUrl = null,
+        DateTime? startDateUtc = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new DomainException("O nome do torneio é obrigatório.");
+
+        var createdAtUtc = DateTime.UtcNow;
+        var normalizedStartDate = startDateUtc.HasValue
+            ? NormalizeToUtc(startDateUtc.Value)
+            : createdAtUtc;
+
+        if (startDateUtc.HasValue && normalizedStartDate.Date < createdAtUtc.Date)
+            throw new DomainException("A data de início do torneio não pode ser menor que a data atual.");
 
         Id = Guid.NewGuid();
         Name = name.Trim();
@@ -49,12 +60,21 @@ public class Tournament : AggregateRoot<Guid>
         DraftSessionId = draftSessionId;
         BannerUrl = bannerUrl?.Trim();
         Status = TournamentStatus.Draft;
-        CreatedAtUtc = DateTime.UtcNow;
-        LastUpdatedAtUtc = CreatedAtUtc;
+        CreatedAtUtc = createdAtUtc;
+        StartDateUtc = normalizedStartDate;
+        EndDateUtc = null;
+        LastUpdatedAtUtc = createdAtUtc;
         Version = 1;
 
         _bracketSlots.AddRange(BuildBracketSlots(formatConfig));
     }
+
+    private static DateTime NormalizeToUtc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+    };
 
     public void SetBannerUrl(string? bannerUrl)
     {
@@ -203,7 +223,22 @@ public class Tournament : AggregateRoot<Guid>
 
         ChampionId = teamId;
         ChampionName = teamName;
+        Touch();
+    }
+
+    public void Complete()
+    {
+        if (Status == TournamentStatus.Completed)
+            throw new DomainException("O campeonato já foi finalizado.");
+
+        if (Status != TournamentStatus.Playoffs)
+            throw new DomainException("Apenas torneios na fase de Playoffs podem ser finalizados.");
+
+        if (!ChampionId.HasValue)
+            throw new DomainException("Não é possível finalizar o torneio antes da definição do campeão na Grande Final.");
+
         Status = TournamentStatus.Completed;
+        EndDateUtc = DateTime.UtcNow;
         Touch();
     }
 
@@ -223,12 +258,14 @@ public class Tournament : AggregateRoot<Guid>
 
     public void RevertChampion()
     {
-        if (Status != TournamentStatus.Completed)
-            throw new DomainException("Apenas torneios concluídos podem ter o campeão revertido.");
+        if (Status == TournamentStatus.Completed)
+            throw new DomainException("Não é possível reverter o campeão após a finalização do torneio.");
+
+        if (Status != TournamentStatus.Playoffs || !ChampionId.HasValue)
+            throw new DomainException("Não há campeão definido na fase de Playoffs para reverter.");
 
         ChampionId = null;
         ChampionName = null;
-        Status = TournamentStatus.Playoffs;
         Touch();
     }
 

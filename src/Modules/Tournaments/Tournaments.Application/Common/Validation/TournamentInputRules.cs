@@ -29,7 +29,10 @@ internal static class TournamentInputRules
     /// </summary>
     public const string SafeReasonPattern = @"^[a-zA-Z0-9À-ÖØ-öø-ÿ\s.,;:!?()\[\]'""/_-]+$";
 
-    public static bool IsValidBannerUrl(string? url)
+    public static bool IsValidBannerUrl(string? url) =>
+        IsValidBannerUrl(url, allowedPublicBaseUrl: null);
+
+    public static bool IsValidBannerUrl(string? url, string? allowedPublicBaseUrl)
     {
         if (string.IsNullOrWhiteSpace(url))
         {
@@ -47,14 +50,27 @@ internal static class TournamentInputRules
             return false;
         }
 
-        const string prefix = "/uploads/banners/";
-        if (!trimmed.StartsWith(prefix, StringComparison.Ordinal))
+        const string localPrefix = "/uploads/banners/";
+        if (trimmed.StartsWith(localPrefix, StringComparison.Ordinal))
         {
-            return false;
+            var fileName = trimmed[localPrefix.Length..];
+            return !string.IsNullOrEmpty(fileName) && !fileName.Contains('/');
         }
 
-        var fileName = trimmed[prefix.Length..];
-        return !string.IsNullOrEmpty(fileName) && !fileName.Contains('/');
+        if (!string.IsNullOrWhiteSpace(allowedPublicBaseUrl) &&
+            Uri.TryCreate(allowedPublicBaseUrl.Trim().TrimEnd('/'), UriKind.Absolute, out var baseUri) &&
+            baseUri.Scheme == Uri.UriSchemeHttps)
+        {
+            var normalizedBase = baseUri.AbsoluteUri.TrimEnd('/');
+            var allowedPrefix = $"{normalizedBase}/banners/";
+            if (trimmed.StartsWith(allowedPrefix, StringComparison.Ordinal))
+            {
+                var fileName = trimmed[allowedPrefix.Length..];
+                return !string.IsNullOrEmpty(fileName) && !fileName.Contains('/');
+            }
+        }
+
+        return false;
     }
 
     public static bool IsValidHttpOrBannerUrl(string? url, bool allowRelativeBannerPath = false)

@@ -78,6 +78,7 @@ builder.Services.AddSignalR(options =>
 builder.Services.AddSingleton<SignalRUserConnectionRegistry>();
 builder.Services.AddSingleton<TournamentWebhookStreamService>();
 builder.Services.AddSingleton<IBannerImageValidator, BannerImageValidator>();
+builder.Services.AddSingleton<IBannerImageOptimizer, WebpBannerImageOptimizer>();
 builder.Services.AddScoped<ITournamentRealtimeNotifier, TournamentRealtimeNotifier>();
 builder.Services.AddScoped<IUserRealtimeNotifier, UserRealtimeNotifier>();
 
@@ -138,6 +139,7 @@ builder.Services.AddRateLimiter(options =>
             });
 
     options.AddPolicy(ProductionSecurityValidator.RateLimitPolicyAuthStrict, CreateIpFixedWindowPolicy(10));
+    options.AddPolicy(ProductionSecurityValidator.RateLimitPolicyAuthRefresh, CreateIpFixedWindowPolicy(30));
     options.AddPolicy(ProductionSecurityValidator.RateLimitPolicySteamPreview, CreateIpFixedWindowPolicy(20));
     options.AddPolicy(ProductionSecurityValidator.RateLimitPolicyUploadStrict, CreateIpFixedWindowPolicy(10));
 });

@@ -9,13 +9,16 @@ public class GetTournamentMatchesHandler : IRequestHandler<GetTournamentMatchesQ
 {
     private readonly IMatchSeriesRepository _matchRepository;
     private readonly ITournamentRepository? _tournamentRepository;
+    private readonly IPendingReplaySubmissionRepository? _pendingSubmissionRepository;
 
     public GetTournamentMatchesHandler(
         IMatchSeriesRepository matchRepository,
-        ITournamentRepository? tournamentRepository = null)
+        ITournamentRepository? tournamentRepository = null,
+        IPendingReplaySubmissionRepository? pendingSubmissionRepository = null)
     {
         _matchRepository = matchRepository;
         _tournamentRepository = tournamentRepository;
+        _pendingSubmissionRepository = pendingSubmissionRepository;
     }
 
     public async Task<IReadOnlyList<MatchSeriesSummaryDto>> Handle(
@@ -23,6 +26,13 @@ public class GetTournamentMatchesHandler : IRequestHandler<GetTournamentMatchesQ
         CancellationToken cancellationToken)
     {
         var matches = await _matchRepository.GetByTournamentIdAsync(request.TournamentId, cancellationToken);
-        return matches.Select(m => m.ToSummaryDto()).ToList();
+        HashSet<Guid> pendingSeriesIds = [];
+        if (_pendingSubmissionRepository is not null)
+        {
+            var pending = await _pendingSubmissionRepository.GetPendingByTournamentIdAsync(request.TournamentId, cancellationToken);
+            pendingSeriesIds = pending.Select(p => p.MatchSeriesId).ToHashSet();
+        }
+
+        return matches.Select(m => m.ToSummaryDto(pendingSeriesIds.Contains(m.Id))).ToList();
     }
 }

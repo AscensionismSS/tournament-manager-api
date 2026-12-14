@@ -23,7 +23,8 @@ public class ValidationTests
             GroupCount: 1,
             GroupStageFormat: null,
             PlayoffSeriesFormat: SeriesFormat.Bo3,
-            GrandFinalSeriesFormat: SeriesFormat.Bo5
+            GrandFinalSeriesFormat: SeriesFormat.Bo5,
+            StartDateUtc: DateTime.UtcNow
         );
 
         var result = validator.Validate(invalidCommand);
@@ -45,7 +46,8 @@ public class ValidationTests
             GroupCount: 2,
             GroupStageFormat: SeriesFormat.Bo2,
             PlayoffSeriesFormat: SeriesFormat.Bo3,
-            GrandFinalSeriesFormat: SeriesFormat.Bo5
+            GrandFinalSeriesFormat: SeriesFormat.Bo5,
+            StartDateUtc: DateTime.UtcNow
         );
 
         var result = validator.Validate(validCommand);

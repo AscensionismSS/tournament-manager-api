@@ -226,6 +226,81 @@ namespace Tournaments.Infrastructure.Persistence.Migrations
                     b.ToTable("MatchSeries", (string)null);
                 });
 
+            modelBuilder.Entity("Tournaments.Domain.Entities.PendingReplaySubmission", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("DotaMatchId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("DurationSeconds")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("GameNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("MatchSeriesId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("ReviewedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime>("SubmittedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SubmittedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("TeamAKills")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TeamBKills")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TournamentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("WinnerTeamId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("WinnerTeamName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MatchSeriesId", "GameNumber")
+                        .IsUnique()
+                        .HasFilter("\"Status\" = 'Pending'");
+
+                    b.HasIndex("TournamentId", "DotaMatchId")
+                        .IsUnique()
+                        .HasFilter("\"Status\" = 'Pending'");
+
+                    b.HasIndex("TournamentId", "Status");
+
+                    b.ToTable("PendingReplaySubmissions", (string)null);
+                });
+
             modelBuilder.Entity("Tournaments.Domain.Entities.SystemSecuritySettings", b =>
                 {
                     b.Property<Guid>("Id")
@@ -296,6 +371,9 @@ namespace Tournaments.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("DraftSessionId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("EndDateUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("IsResultSubmissionLocked")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -319,6 +397,9 @@ namespace Tournaments.Infrastructure.Persistence.Migrations
                     b.Property<string>("ResultLockedBy")
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
+
+                    b.Property<DateTime>("StartDateUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Status")
                         .IsRequired()

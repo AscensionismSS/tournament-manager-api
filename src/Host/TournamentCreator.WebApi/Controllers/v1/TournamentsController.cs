@@ -10,6 +10,7 @@ using Tournaments.Application.Features.Matches.GetTournamentMatches;
 using Tournaments.Application.Features.Tournaments.AddTeamToTournament;
 using Tournaments.Application.Features.Tournaments.AdvanceToPlayoffs;
 using Tournaments.Application.Features.Tournaments.CloseRegistrations;
+using Tournaments.Application.Features.Tournaments.CompleteTournament;
 using Tournaments.Application.Features.Tournaments.CreateTournament;
 using Tournaments.Application.Features.Tournaments.DeleteTournament;
 using Tournaments.Application.Features.Tournaments.GetTournamentById;
@@ -38,17 +39,20 @@ public class TournamentsController : ControllerBase
     private readonly IFileStorageService _fileStorageService;
     private readonly TournamentWebhookStreamService _webhookStream;
     private readonly IBannerImageValidator _bannerValidator;
+    private readonly IBannerImageOptimizer? _bannerOptimizer;
 
     public TournamentsController(
         ISender sender,
         IFileStorageService fileStorageService,
         TournamentWebhookStreamService webhookStream,
-        IBannerImageValidator bannerValidator)
+        IBannerImageValidator bannerValidator,
+        IBannerImageOptimizer? bannerOptimizer = null)
     {
         _sender = sender;
         _fileStorageService = fileStorageService;
         _webhookStream = webhookStream;
         _bannerValidator = bannerValidator;
+        _bannerOptimizer = bannerOptimizer;
     }
 
     [HttpGet]
@@ -70,7 +74,8 @@ public class TournamentsController : ControllerBase
         var cmd = new CreateTournamentCommand(
             request.Name, request.Type, resolvedPlayoffFormat, request.TeamCount,
             request.GroupCount, request.GroupStageFormat, request.PlayoffSeriesFormat,
-            request.GrandFinalSeriesFormat, EnableDraftMode: true, request.BannerUrl);
+            request.GrandFinalSeriesFormat, EnableDraftMode: true, request.BannerUrl,
+            request.StartDateUtc);
 
         var tournament = await _sender.Send(cmd, ct);
         return CreatedAtAction(nameof(GetById), new { version = "1.0", id = tournament.Id }, tournament);
@@ -187,15 +192,18 @@ public class TournamentsController : ControllerBase
         Ok(await _sender.Send(new RevertToGroupStageCommand(id), ct));
 
     [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
+    [HttpPost("{id:guid}/complete")]
+    public async Task<ActionResult<TournamentStatusUpdatedDto>> Complete(Guid id, CancellationToken ct) =>
+        Ok(await _sender.Send(new CompleteTournamentCommand(id), ct));
+
+    [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
     [HttpPost("{id:guid}/results/lock")]
     public async Task<ActionResult<TournamentResultLockDto>> LockResults(
         Guid id,
         [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] LockResultSubmissionRequest? request,
         CancellationToken ct)
     {
-        var adminId = User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
-            ?? User?.FindFirst("sub")?.Value
-            ?? "Admin";
+        var adminId = ResolveStreamUserKey() ?? "Admin";
 
         var result = await _sender.Send(new LockResultSubmissionCommand(id, request?.Reason, adminId), ct);
         return Ok(result);
@@ -207,9 +215,7 @@ public class TournamentsController : ControllerBase
         Guid id,
         CancellationToken ct)
     {
-        var adminId = User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
-            ?? User?.FindFirst("sub")?.Value
-            ?? "Admin";
+        var adminId = ResolveStreamUserKey() ?? "Admin";
 
         var result = await _sender.Send(new UnlockResultSubmissionCommand(id, adminId), ct);
         return Ok(result);
@@ -238,6 +244,20 @@ public class TournamentsController : ControllerBase
         var validation = _bannerValidator.Validate(stream, file.FileName, file.Length);
         if (!validation.IsValid)
             return BadRequest(new ProblemDetails { Title = validation.ErrorTitle, Detail = validation.ErrorDetail, Status = StatusCodes.Status400BadRequest });
+
+        if (_bannerOptimizer is not null)
+        {
+            try
+            {
+                await using var optimized = await _bannerOptimizer.OptimizeToWebpAsync(stream, ct);
+                var optimizedUrl = await _fileStorageService.UploadAsync(optimized.Stream, optimized.FileName, optimized.ContentType, ct);
+                return Ok(new BannerUploadResultDto(optimizedUrl));
+            }
+            catch (InvalidDataException)
+            {
+                return BadRequest(new ProblemDetails { Title = "Conteúdo de arquivo inválido", Detail = "A imagem enviada está corrompida ou malformada.", Status = StatusCodes.Status400BadRequest });
+            }
+        }
 
         var relativeUrl = await _fileStorageService.UploadAsync(stream, file.FileName, file.ContentType, ct);
         return Ok(new BannerUploadResultDto(relativeUrl));

@@ -77,7 +77,7 @@ public class TournamentDraftHub : Hub<ITournamentDraftClient>
         if (tournamentId == Guid.Empty)
             throw new HubException("Identificador de torneio inválido.");
 
-        var (authenticatedUserId, isAdmin) = await ResolveAuthenticatedUserAsync("Acesso negado: autenticação obrigatória.");
+        var (authenticatedUserId, isAdmin, _) = await ResolveAuthenticatedUserAsync("Acesso negado: autenticação obrigatória.");
         if (isAdmin)
             return;
 
@@ -146,8 +146,8 @@ public class TournamentDraftHub : Hub<ITournamentDraftClient>
     {
         try
         {
-            var (authenticatedUserId, isAdmin) = await ResolveAuthenticatedUserAsync(accessDeniedMessage);
-            if (authenticatedUserId != targetUserId && !isAdmin)
+            var (authenticatedUserId, _, isSuperAdmin) = await ResolveAuthenticatedUserAsync(accessDeniedMessage);
+            if (authenticatedUserId != targetUserId && !isSuperAdmin)
             {
                 _logger.LogWarning("Tentativa não autorizada de acessar canal pessoal. Conexão {ConnectionId}, Usuário Solicitado {TargetUserId}", Context.ConnectionId, targetUserId);
                 throw new HubException(accessDeniedMessage);
@@ -160,7 +160,7 @@ public class TournamentDraftHub : Hub<ITournamentDraftClient>
         }
     }
 
-    private async Task<(Guid UserId, bool IsAdmin)> ResolveAuthenticatedUserAsync(string accessDeniedMessage)
+    private async Task<(Guid UserId, bool IsAdmin, bool IsSuperAdmin)> ResolveAuthenticatedUserAsync(string accessDeniedMessage)
     {
         if (Context.User?.Identity?.IsAuthenticated != true)
             throw new HubException(accessDeniedMessage);
@@ -171,12 +171,21 @@ public class TournamentDraftHub : Hub<ITournamentDraftClient>
         if (!Guid.TryParse(callerUserId, out var authenticatedUserId) || authenticatedUserId == Guid.Empty)
             throw new HubException(accessDeniedMessage);
 
-        bool isAdmin = Context.User.IsInRole("SuperAdmin") || Context.User.IsInRole("TournamentAdmin");
+        bool isSuperAdmin = Context.User.IsInRole("SuperAdmin");
+        bool isAdmin = isSuperAdmin || Context.User.IsInRole("TournamentAdmin");
         var requestServices = Context.GetHttpContext()?.RequestServices;
 
         if (requestServices?.GetService<IUserAuthStateCache>() is { } authStateCache &&
             HasUserRepositoryRegistered(requestServices))
         {
+            var jtiClaim = Context.User?.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Jti)?.Value
+                        ?? Context.User?.FindFirst("jti")?.Value;
+            if (!string.IsNullOrWhiteSpace(jtiClaim) && authStateCache.IsAccessTokenRevoked(jtiClaim))
+            {
+                Context.Abort();
+                throw new HubException("Sua sessão foi encerrada. Faça login novamente.");
+            }
+
             var snapshot = await authStateCache.GetOrLoadAsync(
                 authenticatedUserId,
                 async ct =>
@@ -189,14 +198,14 @@ public class TournamentDraftHub : Hub<ITournamentDraftClient>
                         var scopedUser = await scopedRepo.GetByIdAsync(authenticatedUserId, ct);
                         return scopedUser is null
                             ? new UserAuthSnapshot(false, false, string.Empty)
-                            : new UserAuthSnapshot(true, scopedUser.IsActive, scopedUser.Role.ToString(), PasswordChangedAtUtc: scopedUser.PasswordChangedAtUtc);
+                            : new UserAuthSnapshot(true, scopedUser.IsActive, scopedUser.Role.ToString(), PasswordChangedAtUtc: scopedUser.PasswordChangedAtUtc, TokensRevokedBeforeUtc: scopedUser.TokensRevokedBeforeUtc);
                     }
 
                     var repo = requestServices.GetRequiredService<IUserRepository>();
                     var user = await repo.GetByIdAsync(authenticatedUserId, ct);
                     return user is null
                         ? new UserAuthSnapshot(false, false, string.Empty)
-                        : new UserAuthSnapshot(true, user.IsActive, user.Role.ToString(), PasswordChangedAtUtc: user.PasswordChangedAtUtc);
+                        : new UserAuthSnapshot(true, user.IsActive, user.Role.ToString(), PasswordChangedAtUtc: user.PasswordChangedAtUtc, TokensRevokedBeforeUtc: user.TokensRevokedBeforeUtc);
                 },
                 Context.ConnectionAborted);
 
@@ -217,14 +226,26 @@ public class TournamentDraftHub : Hub<ITournamentDraftClient>
                 }
             }
 
+            if (snapshot.TokensRevokedBeforeUtc.HasValue)
+            {
+                var pwdIatClaim = Context.User?.FindFirst("pwd_iat")?.Value;
+                if (!long.TryParse(pwdIatClaim, out var issuedTicks) ||
+                    issuedTicks < snapshot.TokensRevokedBeforeUtc.Value.Ticks)
+                {
+                    Context.Abort();
+                    throw new HubException("Sua sessão foi encerrada. Faça login novamente.");
+                }
+            }
+
             if (!string.IsNullOrWhiteSpace(snapshot.Role))
             {
-                isAdmin = string.Equals(snapshot.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase)
+                isSuperAdmin = string.Equals(snapshot.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase);
+                isAdmin = isSuperAdmin
                        || string.Equals(snapshot.Role, "TournamentAdmin", StringComparison.OrdinalIgnoreCase);
             }
         }
 
-        return (authenticatedUserId, isAdmin);
+        return (authenticatedUserId, isAdmin, isSuperAdmin);
     }
 
     private static bool HasUserRepositoryRegistered(IServiceProvider requestServices)

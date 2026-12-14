@@ -1,11 +1,12 @@
 using FluentValidation;
+using Tournaments.Application.Common.Interfaces;
 using Tournaments.Application.Common.Validation;
 
 namespace Tournaments.Application.Features.Tournaments.CreateTournament;
 
 public class CreateTournamentValidator : AbstractValidator<CreateTournamentCommand>
 {
-    public CreateTournamentValidator()
+    public CreateTournamentValidator(IBannerStoragePolicy? storagePolicy = null)
     {
         RuleFor(x => x.Name)
             .NotEmpty().WithMessage("O nome do torneio é obrigatório.")
@@ -15,8 +16,8 @@ public class CreateTournamentValidator : AbstractValidator<CreateTournamentComma
 
         RuleFor(x => x.BannerUrl)
             .MaximumLength(TournamentInputRules.UrlMaxLength).WithMessage($"A URL do banner deve ter no máximo {TournamentInputRules.UrlMaxLength} caracteres.")
-            .Must(TournamentInputRules.IsValidBannerUrl)
-            .WithMessage("O caminho do banner deve começar com '/uploads/banners/' e não pode conter sequências inválidas.")
+            .Must(url => TournamentInputRules.IsValidBannerUrl(url, storagePolicy?.PublicBaseUrl))
+            .WithMessage("O caminho do banner deve ser uma URL válida gerada pelo upload oficial da plataforma.")
             .When(x => !string.IsNullOrWhiteSpace(x.BannerUrl));
 
         RuleFor(x => x.TeamCount)
@@ -24,5 +25,17 @@ public class CreateTournamentValidator : AbstractValidator<CreateTournamentComma
 
         RuleFor(x => x.GroupCount)
             .InclusiveBetween(1, 2).WithMessage("A quantidade de grupos permitida é 1 ou 2.");
+
+        RuleFor(x => x.StartDateUtc)
+            .NotNull().WithMessage("A data de início do torneio é obrigatória.")
+            .Must(d => d.HasValue && NormalizeUtcDate(d.Value) >= DateTime.UtcNow.Date)
+            .WithMessage("A data de início do torneio não pode ser menor que a data atual.");
     }
+
+    private static DateTime NormalizeUtcDate(DateTime value) => (value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+    }).Date;
 }

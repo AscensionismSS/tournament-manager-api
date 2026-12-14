@@ -13,19 +13,22 @@ public class UpdateMemberStatusHandler : IRequestHandler<UpdateMemberStatusComma
     private readonly IUserAuthStateCache? _authStateCache;
     private readonly IRootOwnerService? _rootOwnerService;
     private readonly IUserRealtimeNotifier? _userRealtimeNotifier;
+    private readonly IRefreshTokenRepository? _refreshTokenRepository;
 
     public UpdateMemberStatusHandler(
         IUserRepository userRepository,
         ICurrentUserService currentUserService,
         IUserAuthStateCache? authStateCache = null,
         IRootOwnerService? rootOwnerService = null,
-        IUserRealtimeNotifier? userRealtimeNotifier = null)
+        IUserRealtimeNotifier? userRealtimeNotifier = null,
+        IRefreshTokenRepository? refreshTokenRepository = null)
     {
         _userRepository = userRepository;
         _currentUserService = currentUserService;
         _authStateCache = authStateCache;
         _rootOwnerService = rootOwnerService;
         _userRealtimeNotifier = userRealtimeNotifier;
+        _refreshTokenRepository = refreshTokenRepository;
     }
 
     public async Task<Result<MemberStatusUpdatedDto>> Handle(UpdateMemberStatusCommand request, CancellationToken cancellationToken)
@@ -58,9 +61,17 @@ public class UpdateMemberStatusHandler : IRequestHandler<UpdateMemberStatusComma
             targetUser.SetActive(request.IsActive, request.Reason, adminUser, isTargetRootOwner);
             await _userRepository.UpdateAsync(targetUser, cancellationToken);
             _authStateCache?.Invalidate(targetUser.Id);
-            if (!targetUser.IsActive && _userRealtimeNotifier is not null)
+            if (!targetUser.IsActive)
             {
-                await _userRealtimeNotifier.DisconnectUserAsync(targetUser.Id, cancellationToken);
+                if (_refreshTokenRepository is not null)
+                {
+                    await _refreshTokenRepository.RevokeAllForUserAsync(targetUser.Id, DateTime.UtcNow, "AccountDeactivated", cancellationToken);
+                }
+
+                if (_userRealtimeNotifier is not null)
+                {
+                    await _userRealtimeNotifier.DisconnectUserAsync(targetUser.Id, cancellationToken);
+                }
             }
 
             return Result.Success(new MemberStatusUpdatedDto(

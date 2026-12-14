@@ -14,5 +14,6 @@ public record CreateTournamentCommand(
     SeriesFormat PlayoffSeriesFormat,
     SeriesFormat GrandFinalSeriesFormat,
     bool EnableDraftMode = true,
-    string? BannerUrl = null
+    string? BannerUrl = null,
+    DateTime? StartDateUtc = null
 ) : IRequest<TournamentDto>;

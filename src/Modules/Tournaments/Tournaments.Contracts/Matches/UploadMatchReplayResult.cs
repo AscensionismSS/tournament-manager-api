@@ -9,5 +9,7 @@ public record UploadMatchReplayResult(
     int ScoreTeamA,
     int ScoreTeamB,
     string Status,
-    string Message
+    string Message,
+    bool IsPendingApproval = false,
+    Guid? PendingSubmissionId = null
 );

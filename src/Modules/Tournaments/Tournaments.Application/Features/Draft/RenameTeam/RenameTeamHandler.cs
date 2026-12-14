@@ -40,13 +40,15 @@ public class RenameTeamHandler : IRequestHandler<RenameTeamCommand, DraftStateSn
         var session = await _draftRepository.GetByIdAsync(request.DraftSessionId, cancellationToken)
             ?? throw new DomainException($"Sessão de Draft '{request.DraftSessionId}' não encontrada.");
 
-        // Valida se o campeonato já avançou para os Playoffs ou foi finalizado
+        // Valida se o campeonato já avançou para os Playoffs ou foi finalizado/cancelado
         var tournament = await _tournamentRepository.GetByIdAsync(session.TournamentId, cancellationToken);
         if (tournament != null)
         {
-            if (tournament.Status == TournamentStatus.Playoffs || tournament.Status == TournamentStatus.Completed)
+            if (tournament.Status == TournamentStatus.Playoffs ||
+                tournament.Status == TournamentStatus.Completed ||
+                tournament.Status == TournamentStatus.Canceled)
             {
-                throw new DomainException("Não é permitido alterar o nome da equipe após o avanço para a fase de Playoffs ou conclusão do torneio.");
+                throw new DomainException("Não é permitido alterar o nome da equipe após o avanço para a fase de Playoffs ou conclusão/cancelamento do torneio.");
             }
         }
 

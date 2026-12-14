@@ -619,7 +619,8 @@ public class Wave1SecurityHardeningTests
             SeriesFormat.Bo1,
             SeriesFormat.Bo3,
             SeriesFormat.Bo5,
-            BannerUrl: url);
+            BannerUrl: url,
+            StartDateUtc: DateTime.UtcNow);
 
         Assert.Equal(expected, validator.Validate(cmd).IsValid);
     }

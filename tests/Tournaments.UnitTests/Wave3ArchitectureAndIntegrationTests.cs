@@ -121,6 +121,7 @@ public class Wave3ArchitectureAndIntegrationTests
         builder.Services.AddScoped<IDraftSessionRepository>(_ => draftRepo);
         builder.Services.AddScoped<ITournamentRepository>(_ => tourneyRepo);
         builder.Services.AddScoped<IMatchSeriesRepository>(_ => matchRepo);
+        builder.Services.AddScoped<IPendingReplaySubmissionRepository>(_ => new InMemoryPendingReplaySubmissionRepository());
         builder.Services.AddScoped<ISystemSecuritySettingsRepository>(_ => securityRepo);
         builder.Services.AddSingleton(_ => new TournamentWebhookStreamService(maxConnectionsPerUser: 2, maxGlobalConnections: 10));
         builder.Services.AddSingleton<IBannerImageValidator, BannerImageValidator>();

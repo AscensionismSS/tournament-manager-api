@@ -92,6 +92,8 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.Property(u => u.PasswordChangedAtUtc);
 
+        builder.Property(u => u.TokensRevokedBeforeUtc);
+
         builder.Property(u => u.IsActive)
             .IsRequired()
             .HasDefaultValue(true);

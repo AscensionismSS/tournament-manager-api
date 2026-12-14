@@ -34,14 +34,12 @@ public class FinalizeCaptainOrderHandler : IRequestHandler<FinalizeCaptainOrderC
         var session = await _draftRepository.GetByIdAsync(request.DraftSessionId, cancellationToken)
             ?? throw new DomainException($"Sessão de Draft '{request.DraftSessionId}' não encontrada.");
 
-        if (_tournamentRepository is not null)
-        {
-            var tournament = await _tournamentRepository.GetByIdAsync(session.TournamentId, cancellationToken);
-            if (tournament is not null && tournament.Status == TournamentStatus.RegistrationOpen)
-            {
-                throw new DomainException("Encerre as inscrições e clique em 'Iniciar Draft' antes de iniciar o Snake Draft.");
-            }
-        }
+        await DraftTournamentGuard.EnsureTournamentAllowsDraftMutationAsync(
+            _tournamentRepository,
+            session.TournamentId,
+            "definir a ordem dos capitães",
+            cancellationToken,
+            registrationOpenErrorMessage: "Encerre as inscrições e clique em 'Iniciar Draft' antes de iniciar o Snake Draft.");
 
         session.FinalizeCaptainOrder(request.OrderType, request.ManualOrderIds, request.ExpectedVersion);
         await _draftRepository.UpdateAsync(session, cancellationToken);

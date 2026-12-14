@@ -9,7 +9,17 @@ namespace Identity.Contracts.Auth;
 public record AuthSessionDto(
     string Token,
     DateTime ExpiresAtUtc,
-    CurrentUserProfileDto User
+    CurrentUserProfileDto User,
+    string? RefreshToken = null,
+    DateTime? RefreshTokenExpiresAtUtc = null
+);
+
+/// <summary>
+/// Contrato de resposta ao encerrar sessão (POST /api/v1/auth/logout e POST /api/v1/auth/logout-all).
+/// </summary>
+public record LogoutResponseDto(
+    string Message,
+    bool RevokedAllSessions
 );
 
 /// <summary>

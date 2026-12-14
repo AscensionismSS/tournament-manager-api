@@ -12,23 +12,29 @@ public class RecordWalkoverHandler : IRequestHandler<RecordWalkoverCommand>
     private readonly ITournamentRepository? _tournamentRepository;
     private readonly IBracketProgressionService? _progressionService;
     private readonly ISystemSecuritySettingsRepository _securitySettingsRepository;
+    private readonly IUnitOfWork? _unitOfWork;
+    private readonly IPendingReplaySubmissionRepository? _pendingSubmissionRepository;
 
     public RecordWalkoverHandler(
         IMatchSeriesRepository matchRepository,
         ITournamentRepository? tournamentRepository = null,
         IBracketProgressionService? progressionService = null,
-        ISystemSecuritySettingsRepository? securitySettingsRepository = null)
+        ISystemSecuritySettingsRepository? securitySettingsRepository = null,
+        IUnitOfWork? unitOfWork = null,
+        IPendingReplaySubmissionRepository? pendingSubmissionRepository = null)
     {
         _matchRepository = matchRepository;
         _tournamentRepository = tournamentRepository;
         _progressionService = progressionService;
         _securitySettingsRepository = securitySettingsRepository ?? new DefaultSystemSecuritySettingsRepository();
+        _unitOfWork = unitOfWork;
+        _pendingSubmissionRepository = pendingSubmissionRepository;
     }
 
     public RecordWalkoverHandler(
         IMatchSeriesRepository matchRepository,
         IBracketProgressionService progressionService)
-        : this(matchRepository, null, progressionService, null)
+        : this(matchRepository, null, progressionService, null, null, null)
     {
     }
 
@@ -41,37 +47,25 @@ public class RecordWalkoverHandler : IRequestHandler<RecordWalkoverCommand>
             ?? throw new DomainException($"Série '{request.MatchSeriesId}' não encontrada.");
 
         var tournament = _tournamentRepository != null ? await _tournamentRepository.GetByIdAsync(series.TournamentId, cancellationToken) : null;
-        if (series.Status == MatchSeriesStatus.Pending || !series.TeamAId.HasValue || !series.TeamBId.HasValue)
+        MatchResultGuard.EnsureSeriesAndTournamentReadyForResult(series, tournament);
+
+        await MatchResultGuard.ExecuteAtomicAsync(_unitOfWork, async ct =>
         {
-            throw new DomainException("Não é possível registrar resultado em uma partida cujas equipes ainda não foram definidas pelos confrontos anteriores.");
-        }
+            series.RecordWalkover(request.WinnerTeamId);
+            await _matchRepository.UpdateAsync(series, ct);
 
-        if (tournament != null)
-        {
-            if (tournament.IsResultSubmissionLocked)
+            await MatchResultGuard.SupersedeAllPendingForSeriesAsync(
+                _pendingSubmissionRepository,
+                series.TournamentId,
+                series.Id,
+                "Substituído por W.O. registrado pela administração.",
+                ct);
+
+            // Se a série foi concluída, avança o vencedor/perdedor para o próximo slot do mata-mata
+            if (_progressionService != null)
             {
-                throw new DomainException($"O envio e alteração de resultados para este campeonato está bloqueado pela administração. Motivo: {tournament.ResultLockReason ?? "Não informado"}.");
+                await _progressionService.ProgressBracketAsync(series, ct);
             }
-
-            if (tournament.Status == TournamentStatus.Canceled)
-            {
-                throw new DomainException("Não é possível registrar resultados em um campeonato cancelado.");
-            }
-
-            if (tournament.Status == TournamentStatus.RegistrationOpen)
-            {
-                throw new DomainException("Não é possível registrar resultados em um campeonato que ainda não foi iniciado.");
-            }
-        }
-
-        series.RecordWalkover(request.WinnerTeamId);
-
-        await _matchRepository.UpdateAsync(series, cancellationToken);
-
-        // Se a série foi concluída, avança o vencedor/perdedor para o próximo slot do mata-mata
-        if (_progressionService != null)
-        {
-            await _progressionService.ProgressBracketAsync(series, cancellationToken);
-        }
+        }, cancellationToken);
     }
 }

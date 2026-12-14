@@ -27,5 +27,7 @@ public record TournamentDto(
     bool? CanStartTournament = null,
     bool IsResultSubmissionLocked = false,
     string? ResultLockReason = null,
-    DateTime? ResultLockedAtUtc = null
+    DateTime? ResultLockedAtUtc = null,
+    DateTime? StartDateUtc = null,
+    DateTime? EndDateUtc = null
 );

@@ -6,7 +6,7 @@ namespace Tournaments.Application.Features.Matches;
 
 public static class MatchMapper
 {
-    public static MatchSeriesDto ToDto(this MatchSeries series, string? tournamentName = null)
+    public static MatchSeriesDto ToDto(this MatchSeries series, string? tournamentName = null, bool hasPendingSubmission = false)
     {
         return new MatchSeriesDto(
             series.Id,
@@ -69,11 +69,12 @@ public static class MatchMapper
                 g.TeamBAegisStolen
             )).ToList(),
             series.Round,
-            tournamentName
+            tournamentName,
+            hasPendingSubmission
         );
     }
 
-    public static MatchSeriesSummaryDto ToSummaryDto(this MatchSeries series)
+    public static MatchSeriesSummaryDto ToSummaryDto(this MatchSeries series, bool hasPendingSubmission = false)
     {
         return new MatchSeriesSummaryDto(
             series.Id,
@@ -113,7 +114,8 @@ public static class MatchMapper
                 g.TeamAAegisStolen,
                 g.TeamBAegisStolen
             )).ToList(),
-            series.Round
+            series.Round,
+            hasPendingSubmission
         );
     }
 }

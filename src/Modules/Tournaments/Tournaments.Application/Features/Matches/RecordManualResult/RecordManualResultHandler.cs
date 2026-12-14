@@ -13,23 +13,29 @@ public class RecordManualResultHandler : IRequestHandler<RecordManualResultComma
     private readonly ITournamentRepository? _tournamentRepository;
     private readonly IBracketProgressionService? _progressionService;
     private readonly ISystemSecuritySettingsRepository _securitySettingsRepository;
+    private readonly IUnitOfWork? _unitOfWork;
+    private readonly IPendingReplaySubmissionRepository? _pendingSubmissionRepository;
 
     public RecordManualResultHandler(
         IMatchSeriesRepository matchRepository,
         ITournamentRepository? tournamentRepository = null,
         IBracketProgressionService? progressionService = null,
-        ISystemSecuritySettingsRepository? securitySettingsRepository = null)
+        ISystemSecuritySettingsRepository? securitySettingsRepository = null,
+        IUnitOfWork? unitOfWork = null,
+        IPendingReplaySubmissionRepository? pendingSubmissionRepository = null)
     {
         _matchRepository = matchRepository;
         _tournamentRepository = tournamentRepository;
         _progressionService = progressionService;
         _securitySettingsRepository = securitySettingsRepository ?? new DefaultSystemSecuritySettingsRepository();
+        _unitOfWork = unitOfWork;
+        _pendingSubmissionRepository = pendingSubmissionRepository;
     }
 
     public RecordManualResultHandler(
         IMatchSeriesRepository matchRepository,
         IBracketProgressionService progressionService)
-        : this(matchRepository, null, progressionService, null)
+        : this(matchRepository, null, progressionService, null, null, null)
     {
     }
 
@@ -42,58 +48,12 @@ public class RecordManualResultHandler : IRequestHandler<RecordManualResultComma
             ?? throw new DomainException($"Série '{request.MatchSeriesId}' não encontrada.");
 
         var tournament = _tournamentRepository != null ? await _tournamentRepository.GetByIdAsync(series.TournamentId, cancellationToken) : null;
-        if (series.Status == MatchSeriesStatus.Pending || !series.TeamAId.HasValue || !series.TeamBId.HasValue)
-        {
-            throw new DomainException("Ambas as equipes precisam estar definidas na série antes de registrar um resultado.");
-        }
+        MatchResultGuard.EnsureSeriesAndTournamentReadyForResult(
+            series,
+            tournament,
+            "Ambas as equipes precisam estar definidas na série antes de registrar um resultado.");
 
-        if (tournament != null)
-        {
-            if (tournament.IsResultSubmissionLocked)
-            {
-                throw new DomainException($"O envio e alteração de resultados para este campeonato está bloqueado pela administração. Motivo: {tournament.ResultLockReason ?? "Não informado"}.");
-            }
-
-            if (tournament.Status == TournamentStatus.Canceled)
-            {
-                throw new DomainException("Não é possível registrar resultados em um campeonato cancelado.");
-            }
-
-            if (tournament.Status == TournamentStatus.RegistrationOpen)
-            {
-                throw new DomainException("Não é possível registrar resultados em um campeonato que ainda não foi iniciado.");
-            }
-        }
-
-        var existingGame = request.GameNumber.HasValue
-            ? series.Games.FirstOrDefault(g => g.GameNumber == request.GameNumber.Value)
-            : null;
-
-        if (existingGame == null)
-        {
-            if (request.GameNumber.HasValue)
-            {
-                if (request.GameNumber.Value <= 0)
-                {
-                    throw new DomainException("O número do jogo deve ser maior que zero.");
-                }
-
-                if (request.GameNumber.Value > series.Games.Count + 1)
-                {
-                    throw new DomainException($"Não é possível registrar o Jogo #{request.GameNumber.Value} antes de registrar o Jogo #{request.GameNumber.Value - 1}.");
-                }
-
-                if (request.GameNumber.Value != series.Games.Count + 1)
-                {
-                    throw new DomainException($"Jogo número {request.GameNumber.Value} não encontrado na série.");
-                }
-            }
-
-            if (series.Status == MatchSeriesStatus.Completed)
-            {
-                throw new DomainException($"A série #{series.Id} já foi finalizada ({series.ScoreTeamA} x {series.ScoreTeamB}). Não é possível adicionar novos jogos.");
-            }
-        }
+        var existingGame = MatchResultGuard.ResolveExistingOrValidateNewGame(series, request.GameNumber);
 
         if (request.WinnerTeamId != series.TeamAId && request.WinnerTeamId != series.TeamBId)
         {
@@ -112,43 +72,56 @@ public class RecordManualResultHandler : IRequestHandler<RecordManualResultComma
         {
             series.EnsureCanUpdateGameWinner(request.GameNumber!.Value, request.WinnerTeamId);
             MatchGame.ValidateManualMetrics(request.DurationSeconds, request.TeamAKills, request.TeamBKills);
+        }
 
-            if (wasCompleted && _progressionService != null)
+        await MatchResultGuard.ExecuteAtomicAsync(_unitOfWork, async ct =>
+        {
+            if (existingGame != null)
             {
-                await _progressionService.UndoProgressionOnlyAsync(series, cancellationToken);
+                if (wasCompleted && _progressionService != null)
+                {
+                    await _progressionService.UndoProgressionOnlyAsync(series, ct);
+                }
+
+                series.UpdateGame(
+                    request.GameNumber!.Value,
+                    request.WinnerTeamId,
+                    request.DurationSeconds,
+                    request.TeamAKills,
+                    request.TeamBKills,
+                    request.FirstPickTeamId,
+                    request.TeamABanHeroIds,
+                    request.TeamBBanHeroIds,
+                    request.DotaMatchId);
+            }
+            else
+            {
+                series.RecordGameManual(
+                    request.WinnerTeamId,
+                    request.DurationSeconds,
+                    request.TeamAKills,
+                    request.TeamBKills,
+                    request.FirstPickTeamId,
+                    request.TeamABanHeroIds,
+                    request.TeamBBanHeroIds,
+                    request.DotaMatchId,
+                    request.GameNumber);
             }
 
-            series.UpdateGame(
-                request.GameNumber!.Value,
-                request.WinnerTeamId,
-                request.DurationSeconds,
-                request.TeamAKills,
-                request.TeamBKills,
-                request.FirstPickTeamId,
-                request.TeamABanHeroIds,
-                request.TeamBBanHeroIds,
-                request.DotaMatchId);
-        }
-        else
-        {
-            series.RecordGameManual(
-                request.WinnerTeamId,
-                request.DurationSeconds,
-                request.TeamAKills,
-                request.TeamBKills,
-                request.FirstPickTeamId,
-                request.TeamABanHeroIds,
-                request.TeamBBanHeroIds,
-                request.DotaMatchId,
-                request.GameNumber);
-        }
+            await _matchRepository.UpdateAsync(series, ct);
 
-        await _matchRepository.UpdateAsync(series, cancellationToken);
+            var targetGameNumber = request.GameNumber ?? series.Games.Count;
+            await MatchResultGuard.SupersedePendingForGameAsync(
+                _pendingSubmissionRepository,
+                series.Id,
+                targetGameNumber,
+                "Substituído por resultado manual registrado pela administração.",
+                ct);
 
-        // Se a série foi concluída, avança o vencedor/perdedor para o próximo slot do mata-mata
-        if (_progressionService != null)
-        {
-            await _progressionService.ProgressBracketAsync(series, cancellationToken);
-        }
+            if (_progressionService != null)
+            {
+                await _progressionService.ProgressBracketAsync(series, ct);
+            }
+        }, cancellationToken);
     }
 }

@@ -1,6 +1,7 @@
 using BuildingBlocks.Domain;
 using Identity.Application.Common.Interfaces;
 using Identity.Contracts.Auth;
+using Identity.Domain.Entities;
 using Identity.Domain.Repositories;
 using MediatR;
 
@@ -16,17 +17,23 @@ public class LoginHandler : IRequestHandler<LoginCommand, Result<AuthSessionDto>
     private readonly IPasswordHasher _passwordHasher;
     private readonly IJwtTokenGenerator _jwtTokenGenerator;
     private readonly IRootOwnerService? _rootOwnerService;
+    private readonly IRefreshTokenRepository? _refreshTokenRepository;
+    private readonly IRefreshTokenGenerator? _refreshTokenGenerator;
 
     public LoginHandler(
         IUserRepository userRepository,
         IPasswordHasher passwordHasher,
         IJwtTokenGenerator jwtTokenGenerator,
-        IRootOwnerService? rootOwnerService = null)
+        IRootOwnerService? rootOwnerService = null,
+        IRefreshTokenRepository? refreshTokenRepository = null,
+        IRefreshTokenGenerator? refreshTokenGenerator = null)
     {
         _userRepository = userRepository;
         _passwordHasher = passwordHasher;
         _jwtTokenGenerator = jwtTokenGenerator;
         _rootOwnerService = rootOwnerService;
+        _refreshTokenRepository = refreshTokenRepository;
+        _refreshTokenGenerator = refreshTokenGenerator;
     }
 
     public async Task<Result<AuthSessionDto>> Handle(LoginCommand request, CancellationToken cancellationToken)
@@ -62,9 +69,24 @@ public class LoginHandler : IRequestHandler<LoginCommand, Result<AuthSessionDto>
 
         var (token, expiresAtUtc) = _jwtTokenGenerator.GenerateToken(user);
 
+        string? rawRefreshToken = null;
+        DateTime? refreshTokenExpiresAtUtc = null;
+        if (_refreshTokenRepository is not null && _refreshTokenGenerator is not null)
+        {
+            rawRefreshToken = _refreshTokenGenerator.GenerateRawToken();
+            var refreshHash = _refreshTokenGenerator.ComputeHash(rawRefreshToken);
+            var utcNow = DateTime.UtcNow;
+            var refreshExpiresAtUtc = utcNow.AddDays(Math.Max(1, _refreshTokenGenerator.RefreshTokenExpiryDays));
+            var refreshEntity = RefreshToken.Create(user.Id, refreshHash, refreshExpiresAtUtc, createdAtUtc: utcNow);
+            await _refreshTokenRepository.AddAsync(refreshEntity, cancellationToken);
+            refreshTokenExpiresAtUtc = refreshEntity.ExpiresAtUtc;
+        }
+
         return Result.Success(user.ToAuthSessionDto(
             token,
             expiresAtUtc,
-            isRootOwner: _rootOwnerService?.HasRootOwnerAuthority(user) == true));
+            isRootOwner: _rootOwnerService?.HasRootOwnerAuthority(user) == true,
+            refreshToken: rawRefreshToken,
+            refreshTokenExpiresAtUtc: refreshTokenExpiresAtUtc));
     }
 }

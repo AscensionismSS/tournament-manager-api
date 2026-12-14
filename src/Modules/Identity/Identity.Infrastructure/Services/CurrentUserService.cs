@@ -1,3 +1,4 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Identity.Application.Common.Interfaces;
 using Microsoft.AspNetCore.Http;
@@ -35,4 +36,21 @@ public class CurrentUserService : ICurrentUserService
     public bool IsSuperAdmin => string.Equals(Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase);
 
     public bool IsTournamentAdmin => string.Equals(Role, "TournamentAdmin", StringComparison.OrdinalIgnoreCase) || IsSuperAdmin;
+
+    public string? AccessTokenJti =>
+        User?.FindFirstValue(JwtRegisteredClaimNames.Jti)
+        ?? User?.FindFirstValue("jti");
+
+    public DateTime? AccessTokenExpiresAtUtc
+    {
+        get
+        {
+            var expRaw = User?.FindFirstValue(JwtRegisteredClaimNames.Exp)
+                      ?? User?.FindFirstValue("exp");
+
+            return long.TryParse(expRaw, out var expSeconds)
+                ? DateTimeOffset.FromUnixTimeSeconds(expSeconds).UtcDateTime
+                : null;
+        }
+    }
 }

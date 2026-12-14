@@ -211,7 +211,6 @@ public class EndpointControllerTests
         var result = await controller.UploadReplay(
             seriesId,
             formFile,
-            null,
             1,
             CancellationToken.None);
 
@@ -238,7 +237,6 @@ public class EndpointControllerTests
             seriesId,
             2,
             formFile,
-            null,
             CancellationToken.None);
 
         var okResult = Assert.IsType<OkObjectResult>(result.Result);
@@ -275,7 +273,6 @@ public class EndpointControllerTests
         var result = await controller.UploadReplay(
             seriesId,
             formFile,
-            null,
             1,
             CancellationToken.None);
 
@@ -293,7 +290,6 @@ public class EndpointControllerTests
     {
         var controller = new MatchesController(_sender);
         var genuineUserId = Guid.NewGuid();
-        var spoofedUserId = Guid.NewGuid();
 
         var claims = new[]
         {
@@ -315,11 +311,9 @@ public class EndpointControllerTests
             "replayFile",
             "match.dem");
 
-        // Atacante envia na query param o requestUserId de outro capitão
         var result = await controller.UploadReplay(
             seriesId,
             formFile,
-            spoofedUserId,
             1,
             CancellationToken.None);
 
@@ -334,7 +328,6 @@ public class EndpointControllerTests
     public async Task MatchesController_UploadReplay_WhenAuthenticatedUserLacksGuidClaim_ShouldNotFallbackToQueryParam()
     {
         var controller = new MatchesController(_sender);
-        var spoofedUserId = Guid.NewGuid();
 
         var claims = new[]
         {
@@ -359,7 +352,6 @@ public class EndpointControllerTests
         var result = await controller.UploadReplay(
             seriesId,
             formFile,
-            spoofedUserId,
             1,
             CancellationToken.None);
 

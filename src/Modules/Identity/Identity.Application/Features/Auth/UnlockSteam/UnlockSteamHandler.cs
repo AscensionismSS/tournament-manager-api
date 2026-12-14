@@ -38,6 +38,11 @@ public class UnlockSteamHandler : IRequestHandler<UnlockSteamCommand, Result<Ste
             return Result.Failure<SteamLinkStatusDto>("Usuário administrador não encontrado.");
         }
 
+        if (!adminUser.IsActive)
+        {
+            return Result.Failure<SteamLinkStatusDto>("Sua conta está desativada.");
+        }
+
         var targetUser = await _userRepository.GetByIdAsync(request.TargetUserId, cancellationToken);
         if (targetUser is null)
         {

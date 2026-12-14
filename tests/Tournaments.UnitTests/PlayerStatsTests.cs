@@ -56,6 +56,7 @@ public class PlayerStatsTests
         tournament.AddTeam(Guid.NewGuid(), "Team Four");
         tournament.Start();
         tournament.CrownChampion(teamAId, "Team Radiant");
+        tournament.Complete();
 
         var draft = new DraftSession(tournament.Id, 4);
         draft.AddPlayerToPool(playerId, "Miracle-", "76561198052079950");

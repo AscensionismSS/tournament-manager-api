@@ -13,6 +13,7 @@ public class IdentityDbContext : DbContext
     public DbSet<User> Users => Set<User>();
     public DbSet<Invitation> Invitations => Set<Invitation>();
     public DbSet<AccountRecoveryToken> RecoveryTokens => Set<AccountRecoveryToken>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
     public IdentityDbContext(
         DbContextOptions<IdentityDbContext> options,

@@ -148,10 +148,16 @@ public class EndToEndTournamentSimulationTests
         gf.RecordGameReplay(team1Id, 1900, 35, 18); // Team 1 vence 3x1
         Assert.Equal(team1Id, gf.WinnerTeamId);
 
-        // 3. Coroa o Campeão no Torneio
+        // 3. Coroa o Campeão no Torneio (permanece em Playoffs até o Admin finalizar)
         tournament.CrownChampion(team1Id, "Team Spirit");
+        Assert.Equal(TournamentStatus.Playoffs, tournament.Status);
+        Assert.Null(tournament.EndDateUtc);
+
+        // 4. Admin finaliza manualmente o torneio
+        tournament.Complete();
 
         Assert.Equal(TournamentStatus.Completed, tournament.Status);
+        Assert.NotNull(tournament.EndDateUtc);
         Assert.Equal(team1Id, tournament.ChampionId);
         Assert.Equal("Team Spirit", tournament.ChampionName);
     }

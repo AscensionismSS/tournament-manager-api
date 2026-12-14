@@ -119,6 +119,7 @@ public class AppSecAuditVerificationTests
         builder.Services.AddScoped<IDraftSessionRepository>(_ => draftRepo);
         builder.Services.AddScoped<ITournamentRepository>(_ => tourneyRepo);
         builder.Services.AddScoped<IMatchSeriesRepository>(_ => matchRepo);
+        builder.Services.AddScoped<IPendingReplaySubmissionRepository>(_ => new InMemoryPendingReplaySubmissionRepository());
         builder.Services.AddScoped<ISystemSecuritySettingsRepository>(_ => securityRepo);
         builder.Services.AddScoped<ITournamentRealtimeNotifier, NoOpTournamentRealtimeNotifier>();
         builder.Services.AddSingleton<TournamentWebhookStreamService>();
@@ -359,6 +360,7 @@ public class AppSecAuditVerificationTests
         completedTournament.AddTeam(Guid.NewGuid(), "Team D");
         completedTournament.Start();
         completedTournament.CrownChampion(teamA, "Team A");
+        completedTournament.Complete();
         await tourneyRepo.AddAsync(completedTournament);
 
         var exCompleted = await Assert.ThrowsAsync<DomainException>(() =>

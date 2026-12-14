@@ -9,7 +9,7 @@ namespace Tournaments.Application.Features.Matches.UploadMatchReplay;
 
 public interface IReplayValidationService
 {
-    void ValidateSeriesAndTournamentState(MatchSeries series, Tournament? tournament, int? requestedGameNumber, SystemSecuritySettings? securitySettings = null);
+    void ValidateSeriesAndTournamentState(MatchSeries series, Tournament? tournament, int? requestedGameNumber, SystemSecuritySettings? securitySettings = null, bool isAdmin = true);
     void ValidateCallerPermission(Guid? requestUserId, DraftTeam teamA, DraftTeam teamB, bool isAdmin = true);
     void ValidateReplayNotDuplicate(long dotaMatchId, Guid currentSeriesId, int? gameNumber, IEnumerable<MatchSeries> allTournamentMatches);
     void ValidateReplayTimestamp(long dotaMatchId, string? matchStartDateStr, Tournament? tournament);
@@ -27,7 +27,8 @@ public class ReplayValidationService : IReplayValidationService
         MatchSeries series,
         Tournament? tournament,
         int? requestedGameNumber,
-        SystemSecuritySettings? securitySettings = null)
+        SystemSecuritySettings? securitySettings = null,
+        bool isAdmin = true)
     {
         securitySettings?.EnsureResultSubmissionAllowed();
 
@@ -41,7 +42,10 @@ public class ReplayValidationService : IReplayValidationService
             var reqGame = requestedGameNumber.Value;
             if (reqGame <= series.Games.Count && reqGame >= 1)
             {
-                // Jogo existente: permitido mesmo com série concluída para substituição/edição
+                if (!isAdmin)
+                {
+                    throw new ForbiddenDomainException("Apenas administradores podem editar ou substituir o replay de um jogo já registrado. Como capitão, você pode enviar apenas o próximo jogo pendente da série.");
+                }
             }
             else if (reqGame == series.Games.Count + 1)
             {
@@ -64,6 +68,11 @@ public class ReplayValidationService : IReplayValidationService
             throw new DomainException($"A série #{series.Id} já foi finalizada ({series.ScoreTeamA} x {series.ScoreTeamB}). Não é possível enviar novos replays.");
         }
 
+        if (!isAdmin && series.Status == MatchSeriesStatus.Completed)
+        {
+            throw new ForbiddenDomainException("Esta série já foi concluída. Apenas administradores podem alterar resultados de séries finalizadas.");
+        }
+
         if (tournament != null)
         {
             if (tournament.IsResultSubmissionLocked)
@@ -76,9 +85,21 @@ public class ReplayValidationService : IReplayValidationService
                 throw new DomainException("Não é possível registrar resultados em um campeonato cancelado.");
             }
 
+            if (tournament.Status == TournamentStatus.Completed)
+            {
+                throw new DomainException("Não é possível registrar ou alterar resultados em um campeonato já concluído.");
+            }
+
             if (tournament.Status == TournamentStatus.RegistrationOpen)
             {
                 throw new DomainException("Não é possível registrar resultados em um campeonato que ainda não foi iniciado.");
+            }
+
+            if (!isAdmin &&
+                tournament.Status == TournamentStatus.Playoffs &&
+                !tournament.BracketSlots.Any(s => s.Code.Equals(series.SlotCode, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new DomainException("Não é possível enviar resultados de partidas da Fase de Grupos após o início dos Playoffs.");
             }
         }
     }

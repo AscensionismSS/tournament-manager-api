@@ -38,6 +38,12 @@ public class TournamentConfiguration : IEntityTypeConfiguration<Tournament>
         builder.Property(t => t.CreatedAtUtc)
             .IsRequired();
 
+        builder.Property(t => t.StartDateUtc)
+            .IsRequired();
+
+        builder.Property(t => t.EndDateUtc)
+            .IsRequired(false);
+
         builder.Property(t => t.LastUpdatedAtUtc)
             .IsRequired();
 

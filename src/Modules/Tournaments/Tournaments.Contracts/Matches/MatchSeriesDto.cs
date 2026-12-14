@@ -16,5 +16,6 @@ public record MatchSeriesDto(
     Guid? LoserTeamId,
     IReadOnlyList<MatchGameDto> Games,
     int Round = 1,
-    string? TournamentName = null
+    string? TournamentName = null,
+    bool HasPendingSubmission = false
 );

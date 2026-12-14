@@ -63,13 +63,13 @@ public class BracketProgressionService : IBracketProgressionService
                 return;
             }
 
-            // Se for a Grande Final (GF), coroa o campeão!
+            // Se for a Grande Final (GF), coroa o campeão mantendo o torneio em Playoffs até finalização manual do Admin
             if (currentSlot.Stage == BracketStage.GrandFinal || currentSlot.Code.Equals("GF", StringComparison.OrdinalIgnoreCase))
             {
                 tournament.CrownChampion(winnerId, winnerName);
                 await _tournamentRepository.UpdateAsync(tournament, ct);
-                var champMsg = $"👑 {winnerName} venceu a Grande Final e é o Campeão de '{tournament.Name}'!";
-                pendingWebhook = BuildWebhookDto(tournament, "TournamentCompleted", champMsg, completedSeries.Id, completedSeries.SlotCode, winnerName);
+                var champMsg = $"👑 {winnerName} venceu a Grande Final de '{tournament.Name}'! Aguardando finalização pelo Admin.";
+                pendingWebhook = BuildWebhookDto(tournament, "GrandFinalCompleted", champMsg, completedSeries.Id, completedSeries.SlotCode, winnerName);
                 return;
             }
 
@@ -183,15 +183,16 @@ public class BracketProgressionService : IBracketProgressionService
             return null;
         }
 
-        // Se era a Grande Final e o torneio já estava concluído, reverte o campeão
+        // Se era a Grande Final e o torneio ainda está em Playoffs com campeão definido, reverte o campeão
         if (currentSlot.Stage == BracketStage.GrandFinal || currentSlot.Code.Equals("GF", StringComparison.OrdinalIgnoreCase))
         {
-            if (tournament.Status == TournamentStatus.Completed)
+            if (tournament.Status == TournamentStatus.Playoffs && tournament.ChampionId.HasValue)
             {
                 tournament.RevertChampion();
                 await _tournamentRepository.UpdateAsync(tournament, ct);
             }
-            return null;
+            var gfRevertMsg = $"O resultado da série {seriesToUndo.SlotCode} foi revertido pelo administrador.";
+            return BuildWebhookDto(tournament, "MatchReverted", gfRevertMsg, seriesToUndo.Id, seriesToUndo.SlotCode, null);
         }
 
         var allMatches = await _matchRepository.GetByTournamentIdAsync(seriesToUndo.TournamentId, ct);

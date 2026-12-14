@@ -13,23 +13,26 @@ public class UpdateGameResultHandler : IRequestHandler<UpdateGameResultCommand>,
     private readonly ITournamentRepository? _tournamentRepository;
     private readonly IBracketProgressionService? _progressionService;
     private readonly ISystemSecuritySettingsRepository _securitySettingsRepository;
+    private readonly IUnitOfWork? _unitOfWork;
 
     public UpdateGameResultHandler(
         IMatchSeriesRepository matchRepository,
         ITournamentRepository? tournamentRepository = null,
         IBracketProgressionService? progressionService = null,
-        ISystemSecuritySettingsRepository? securitySettingsRepository = null)
+        ISystemSecuritySettingsRepository? securitySettingsRepository = null,
+        IUnitOfWork? unitOfWork = null)
     {
         _matchRepository = matchRepository;
         _tournamentRepository = tournamentRepository;
         _progressionService = progressionService;
         _securitySettingsRepository = securitySettingsRepository ?? new DefaultSystemSecuritySettingsRepository();
+        _unitOfWork = unitOfWork;
     }
 
     public UpdateGameResultHandler(
         IMatchSeriesRepository matchRepository,
         IBracketProgressionService progressionService)
-        : this(matchRepository, null, progressionService, null)
+        : this(matchRepository, null, progressionService, null, null)
     {
     }
 
@@ -42,28 +45,10 @@ public class UpdateGameResultHandler : IRequestHandler<UpdateGameResultCommand>,
             ?? throw new DomainException($"Série '{request.MatchSeriesId}' não encontrada.");
 
         var tournament = _tournamentRepository != null ? await _tournamentRepository.GetByIdAsync(series.TournamentId, cancellationToken) : null;
-        if (series.Status == MatchSeriesStatus.Pending || !series.TeamAId.HasValue || !series.TeamBId.HasValue)
-        {
-            throw new DomainException("Ambas as equipes precisam estar definidas na série antes de registrar um resultado.");
-        }
-
-        if (tournament != null)
-        {
-            if (tournament.IsResultSubmissionLocked)
-            {
-                throw new DomainException($"O envio e alteração de resultados para este campeonato está bloqueado pela administração. Motivo: {tournament.ResultLockReason ?? "Não informado"}.");
-            }
-
-            if (tournament.Status == TournamentStatus.Canceled)
-            {
-                throw new DomainException("Não é possível registrar resultados em um campeonato cancelado.");
-            }
-
-            if (tournament.Status == TournamentStatus.RegistrationOpen)
-            {
-                throw new DomainException("Não é possível registrar resultados em um campeonato que ainda não foi iniciado.");
-            }
-        }
+        MatchResultGuard.EnsureSeriesAndTournamentReadyForResult(
+            series,
+            tournament,
+            "Ambas as equipes precisam estar definidas na série antes de registrar um resultado.");
 
         if (request.GameNumber <= 0)
         {
@@ -96,30 +81,33 @@ public class UpdateGameResultHandler : IRequestHandler<UpdateGameResultCommand>,
         series.EnsureCanUpdateGameWinner(request.GameNumber, request.WinnerTeamId);
         MatchGame.ValidateManualMetrics(request.DurationSeconds, request.TeamAKills, request.TeamBKills);
 
-        // Se a série estava concluída e estamos editando um jogo existente, desfaz a progressão anterior
-        if (wasCompleted && _progressionService != null)
+        await MatchResultGuard.ExecuteAtomicAsync(_unitOfWork, async ct =>
         {
-            await _progressionService.UndoProgressionOnlyAsync(series, cancellationToken);
-        }
+            // Se a série estava concluída e estamos editando um jogo existente, desfaz a progressão anterior
+            if (wasCompleted && _progressionService != null)
+            {
+                await _progressionService.UndoProgressionOnlyAsync(series, ct);
+            }
 
-        series.UpdateGame(
-            request.GameNumber,
-            request.WinnerTeamId,
-            request.DurationSeconds,
-            request.TeamAKills,
-            request.TeamBKills,
-            request.FirstPickTeamId,
-            request.TeamABanHeroIds,
-            request.TeamBBanHeroIds,
-            request.DotaMatchId);
+            series.UpdateGame(
+                request.GameNumber,
+                request.WinnerTeamId,
+                request.DurationSeconds,
+                request.TeamAKills,
+                request.TeamBKills,
+                request.FirstPickTeamId,
+                request.TeamABanHeroIds,
+                request.TeamBBanHeroIds,
+                request.DotaMatchId);
 
-        await _matchRepository.UpdateAsync(series, cancellationToken);
+            await _matchRepository.UpdateAsync(series, ct);
 
-        // Se a série foi concluída, avança o vencedor/perdedor para o próximo slot do mata-mata
-        if (_progressionService != null)
-        {
-            await _progressionService.ProgressBracketAsync(series, cancellationToken);
-        }
+            // Se a série foi concluída, avança o vencedor/perdedor para o próximo slot do mata-mata
+            if (_progressionService != null)
+            {
+                await _progressionService.ProgressBracketAsync(series, ct);
+            }
+        }, cancellationToken);
     }
 
     public async Task Handle(UpdateGameCommand request, CancellationToken cancellationToken)

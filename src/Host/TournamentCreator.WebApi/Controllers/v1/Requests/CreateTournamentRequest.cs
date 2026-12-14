@@ -12,5 +12,6 @@ public record CreateTournamentRequest(
     SeriesFormat PlayoffSeriesFormat = SeriesFormat.Bo3,
     SeriesFormat GrandFinalSeriesFormat = SeriesFormat.Bo5,
     bool EnableDraftMode = true,
-    string? BannerUrl = null
+    string? BannerUrl = null,
+    DateTime? StartDateUtc = null
 );

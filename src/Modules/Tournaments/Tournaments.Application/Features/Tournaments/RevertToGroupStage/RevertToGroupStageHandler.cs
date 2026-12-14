@@ -1,5 +1,6 @@
 using BuildingBlocks.Domain;
 using MediatR;
+using Tournaments.Application.Common.Interfaces;
 using Tournaments.Contracts.Tournaments;
 using Tournaments.Domain.Enums;
 using Tournaments.Domain.Repositories;
@@ -11,15 +12,18 @@ public class RevertToGroupStageHandler : IRequestHandler<RevertToGroupStageComma
     private readonly ITournamentRepository _tournamentRepository;
     private readonly IMatchSeriesRepository _matchRepository;
     private readonly ISystemSecuritySettingsRepository _securitySettingsRepository;
+    private readonly IUnitOfWork? _unitOfWork;
 
     public RevertToGroupStageHandler(
         ITournamentRepository tournamentRepository,
         IMatchSeriesRepository matchRepository,
-        ISystemSecuritySettingsRepository? securitySettingsRepository = null)
+        ISystemSecuritySettingsRepository? securitySettingsRepository = null,
+        IUnitOfWork? unitOfWork = null)
     {
         _tournamentRepository = tournamentRepository;
         _matchRepository = matchRepository;
         _securitySettingsRepository = securitySettingsRepository ?? new DefaultSystemSecuritySettingsRepository();
+        _unitOfWork = unitOfWork;
     }
 
     public async Task<TournamentStatusUpdatedDto> Handle(RevertToGroupStageCommand request, CancellationToken cancellationToken)
@@ -53,12 +57,15 @@ public class RevertToGroupStageHandler : IRequestHandler<RevertToGroupStageComma
             throw new DomainException("Não é possível reverter para a Fase de Grupos pois os Playoffs já possuem partidas disputadas com mapas jogados.");
         }
 
-        // Remove as partidas de playoff do banco
-        await _matchRepository.RemoveRangeAsync(playoffMatches, cancellationToken);
+        await Matches.MatchResultGuard.ExecuteAtomicAsync(_unitOfWork, async ct =>
+        {
+            // Remove as partidas de playoff do banco
+            await _matchRepository.RemoveRangeAsync(playoffMatches, ct);
 
-        // Reverte o status e limpa as chaves no agregado do torneio
-        tournament.RevertToGroupStage();
-        await _tournamentRepository.UpdateAsync(tournament, cancellationToken);
+            // Reverte o status e limpa as chaves no agregado do torneio
+            tournament.RevertToGroupStage();
+            await _tournamentRepository.UpdateAsync(tournament, ct);
+        }, cancellationToken);
 
         return tournament.ToStatusUpdatedDto();
     }

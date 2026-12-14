@@ -7,6 +7,7 @@ namespace TournamentCreator.WebApi.Services;
 public static class ProductionSecurityValidator
 {
     public const string RateLimitPolicyAuthStrict = "AuthStrict";
+    public const string RateLimitPolicyAuthRefresh = "AuthRefresh";
     public const string RateLimitPolicySteamPreview = "SteamPreview";
     public const string RateLimitPolicyUploadStrict = "UploadStrict";
 

@@ -5,10 +5,13 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using TournamentCreator.WebApi.Controllers.v1.Requests;
 using TournamentCreator.WebApi.Services;
+using Tournaments.Application.Features.Matches.ApprovePendingReplaySubmission;
 using Tournaments.Application.Features.Matches.GetMatchById;
+using Tournaments.Application.Features.Matches.GetPendingReplaySubmissions;
 using Tournaments.Application.Features.Matches.RecordManualResult;
 using Tournaments.Application.Features.Matches.RecordReplayResult;
 using Tournaments.Application.Features.Matches.RecordWalkover;
+using Tournaments.Application.Features.Matches.RejectPendingReplaySubmission;
 using Tournaments.Application.Features.Matches.RemoveLastGame;
 using Tournaments.Application.Features.Matches.RollbackMatchSeries;
 using Tournaments.Application.Features.Matches.UpdateGameResult;
@@ -17,6 +20,7 @@ using Tournaments.Application.Features.Matches.UploadMatchReplay;
 using Tournaments.Contracts.Common;
 using Tournaments.Contracts.Matches;
 using Tournaments.Contracts.Replay;
+using Tournaments.Domain.Enums;
 
 namespace TournamentCreator.WebApi.Controllers.v1;
 
@@ -48,6 +52,43 @@ public class MatchesController : ControllerBase
         }
 
         return Ok(series);
+    }
+
+    [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
+    [HttpGet("pending-submissions")]
+    public async Task<ActionResult<IReadOnlyList<PendingReplaySubmissionDto>>> GetPendingSubmissions(
+        [FromQuery] Guid? tournamentId,
+        [FromQuery] PendingSubmissionStatus? status = PendingSubmissionStatus.Pending,
+        CancellationToken ct = default)
+    {
+        return Ok(await _sender.Send(new GetPendingReplaySubmissionsQuery(tournamentId, status), ct));
+    }
+
+    [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
+    [HttpPost("pending-submissions/{submissionId:guid}/approve")]
+    public async Task<ActionResult<ActionMessageDto>> ApprovePendingSubmission(
+        Guid submissionId,
+        CancellationToken ct)
+    {
+        var (callerId, _) = ResolveCallerIdentity();
+        if (!callerId.HasValue || callerId.Value == Guid.Empty)
+            return Unauthorized();
+
+        return Ok(await _sender.Send(new ApprovePendingReplaySubmissionCommand(submissionId, callerId.Value), ct));
+    }
+
+    [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
+    [HttpPost("pending-submissions/{submissionId:guid}/reject")]
+    public async Task<ActionResult<ActionMessageDto>> RejectPendingSubmission(
+        Guid submissionId,
+        [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] RejectPendingSubmissionRequest? request,
+        CancellationToken ct)
+    {
+        var (callerId, _) = ResolveCallerIdentity();
+        if (!callerId.HasValue || callerId.Value == Guid.Empty)
+            return Unauthorized();
+
+        return Ok(await _sender.Send(new RejectPendingReplaySubmissionCommand(submissionId, callerId.Value, request?.Reason), ct));
     }
 
     [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
@@ -185,7 +226,6 @@ public class MatchesController : ControllerBase
     public Task<ActionResult<UploadMatchReplayResult>> UploadReplay(
         Guid id,
         IFormFile replayFile,
-        [FromQuery] Guid? requestUserId,
         [FromQuery] int? gameNumber,
         CancellationToken ct)
     {
@@ -208,7 +248,6 @@ public class MatchesController : ControllerBase
         Guid id,
         int gameNumber,
         IFormFile replayFile,
-        [FromQuery] Guid? requestUserId,
         CancellationToken ct)
         => ExecuteReplayUploadAsync(id, replayFile, gameNumber, ct);
 

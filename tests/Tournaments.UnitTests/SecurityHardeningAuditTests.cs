@@ -263,6 +263,7 @@ public class SecurityHardeningAuditTests
         services.AddIdentityInfrastructure(config);
         // Substitui IUserRepository pelo repositório em memória instrumentado
         services.AddScoped<IUserRepository>(_ => countingRepo);
+        services.AddScoped<IRefreshTokenRepository, NoOpRefreshTokenRepository>();
         services.AddScoped<ICurrentUserService>(_ => new StubCurrentUserService(superAdmin.Id, superAdmin.Email, "SuperAdmin"));
 
         using var provider = services.BuildServiceProvider();
@@ -757,6 +758,7 @@ public class SecurityHardeningAuditTests
         builder.Services.AddIdentityInfrastructure(builder.Configuration);
 
         builder.Services.AddScoped<IUserRepository>(_ => userRepo);
+        builder.Services.AddScoped<IRefreshTokenRepository, NoOpRefreshTokenRepository>();
         builder.Services.AddScoped<ITournamentRepository>(_ => tournamentRepo);
         builder.Services.AddScoped<IDraftSessionRepository>(_ => draftRepo);
         builder.Services.AddScoped<ITournamentRealtimeNotifier, NoOpTournamentNotifier>();
@@ -1936,6 +1938,15 @@ public class SecurityHardeningAuditTests
             return Task.CompletedTask;
         }
         public Task RemoveFromGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class NoOpRefreshTokenRepository : IRefreshTokenRepository
+    {
+        public Task<RefreshToken?> GetByTokenHashAsync(string tokenHash, CancellationToken ct = default) => Task.FromResult<RefreshToken?>(null);
+        public Task AddAsync(RefreshToken refreshToken, CancellationToken ct = default) => Task.CompletedTask;
+        public Task UpdateAsync(RefreshToken refreshToken, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RevokeFamilyAsync(Guid familyId, DateTime utcNow, string reason, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RevokeAllForUserAsync(Guid userId, DateTime utcNow, string reason, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     #endregion

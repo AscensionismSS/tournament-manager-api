@@ -40,10 +40,7 @@ public class RollbackMatchSeriesHandler : IRequestHandler<RollbackMatchSeriesCom
             ?? throw new DomainException($"Série '{request.MatchSeriesId}' não encontrada.");
 
         var tournament = _tournamentRepository != null ? await _tournamentRepository.GetByIdAsync(series.TournamentId, cancellationToken) : null;
-        if (tournament != null && tournament.IsResultSubmissionLocked)
-        {
-            throw new DomainException($"O envio e alteração de resultados para este campeonato está bloqueado pela administração. Motivo: {tournament.ResultLockReason ?? "Não informado"}.");
-        }
+        MatchResultGuard.EnsureTournamentAllowsResultModification(tournament);
 
         await _progressionService.RollbackBracketProgressionAsync(series, cancellationToken);
     }

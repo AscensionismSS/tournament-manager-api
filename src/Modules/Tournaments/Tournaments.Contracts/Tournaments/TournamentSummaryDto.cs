@@ -20,5 +20,7 @@ public record TournamentSummaryDto(
     int RegisteredTeamCount,
     int? RegisteredPlayerCount = null,
     int? MinRequiredPlayers = null,
-    bool IsResultSubmissionLocked = false
+    bool IsResultSubmissionLocked = false,
+    DateTime? StartDateUtc = null,
+    DateTime? EndDateUtc = null
 );

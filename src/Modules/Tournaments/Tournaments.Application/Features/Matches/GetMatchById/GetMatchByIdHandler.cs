@@ -8,13 +8,16 @@ public class GetMatchByIdHandler : IRequestHandler<GetMatchByIdQuery, MatchSerie
 {
     private readonly IMatchSeriesRepository _matchRepository;
     private readonly ITournamentRepository? _tournamentRepository;
+    private readonly IPendingReplaySubmissionRepository? _pendingSubmissionRepository;
 
     public GetMatchByIdHandler(
         IMatchSeriesRepository matchRepository,
-        ITournamentRepository? tournamentRepository = null)
+        ITournamentRepository? tournamentRepository = null,
+        IPendingReplaySubmissionRepository? pendingSubmissionRepository = null)
     {
         _matchRepository = matchRepository;
         _tournamentRepository = tournamentRepository;
+        _pendingSubmissionRepository = pendingSubmissionRepository;
     }
 
     public async Task<MatchSeriesDto?> Handle(GetMatchByIdQuery request, CancellationToken cancellationToken)
@@ -32,6 +35,9 @@ public class GetMatchByIdHandler : IRequestHandler<GetMatchByIdQuery, MatchSerie
             tournamentName = tournament?.Name;
         }
 
-        return series.ToDto(tournamentName);
+        bool hasPending = _pendingSubmissionRepository is not null &&
+            await _pendingSubmissionRepository.HasPendingForSeriesAsync(series.Id, cancellationToken);
+
+        return series.ToDto(tournamentName, hasPending);
     }
 }

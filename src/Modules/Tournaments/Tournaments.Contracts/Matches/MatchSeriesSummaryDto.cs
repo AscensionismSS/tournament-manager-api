@@ -18,5 +18,6 @@ public record MatchSeriesSummaryDto(
     Guid? WinnerTeamId,
     Guid? LoserTeamId,
     IReadOnlyList<MatchGameSummaryDto> Games,
-    int Round = 1
+    int Round = 1,
+    bool HasPendingSubmission = false
 );

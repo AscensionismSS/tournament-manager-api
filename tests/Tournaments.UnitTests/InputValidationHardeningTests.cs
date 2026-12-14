@@ -57,7 +57,7 @@ public class InputValidationHardeningTests
         var invalidBanner = new CreateTournamentCommand("Copa Brasil 2026", TournamentType.GroupStageAndPlayoffs, PlayoffFormat.SingleElimination, 4, 1, SeriesFormat.Bo1, SeriesFormat.Bo3, SeriesFormat.Bo5, BannerUrl: "javascript:alert(1)");
         Assert.False(validator.Validate(invalidBanner).IsValid);
 
-        var validRelativeBanner = new CreateTournamentCommand("Copa Brasil 2026", TournamentType.GroupStageAndPlayoffs, PlayoffFormat.SingleElimination, 4, 1, SeriesFormat.Bo1, SeriesFormat.Bo3, SeriesFormat.Bo5, BannerUrl: "/uploads/banners/copa-2026.png");
+        var validRelativeBanner = new CreateTournamentCommand("Copa Brasil 2026", TournamentType.GroupStageAndPlayoffs, PlayoffFormat.SingleElimination, 4, 1, SeriesFormat.Bo1, SeriesFormat.Bo3, SeriesFormat.Bo5, BannerUrl: "/uploads/banners/copa-2026.png", StartDateUtc: DateTime.UtcNow);
         Assert.True(validator.Validate(validRelativeBanner).IsValid);
 
         var legacyOrExternalBanners = new[]

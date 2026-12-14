@@ -26,10 +26,14 @@ public class GetTournamentByIdHandler : IRequestHandler<GetTournamentByIdQuery, 
 
         int? playerCount = null;
         IReadOnlyList<TournamentRegisteredPlayerDto>? playerPool = null;
+        Domain.Entities.DraftSession? session = null;
 
-        if (tournament.DraftSessionId.HasValue && _draftRepository != null)
+        if (_draftRepository != null)
         {
-            var session = await _draftRepository.GetByIdAsync(tournament.DraftSessionId.Value, cancellationToken);
+            session = tournament.DraftSessionId.HasValue
+                ? await _draftRepository.GetByIdAsync(tournament.DraftSessionId.Value, cancellationToken)
+                : await _draftRepository.GetByTournamentIdAsync(tournament.Id, cancellationToken);
+
             if (session != null)
             {
                 playerCount = session.TotalParticipantsCount;
@@ -40,6 +44,6 @@ public class GetTournamentByIdHandler : IRequestHandler<GetTournamentByIdQuery, 
             }
         }
 
-        return tournament.ToDto(playerCount, playerPool);
+        return tournament.ToDto(playerCount, playerPool, session);
     }
 }

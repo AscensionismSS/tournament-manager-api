@@ -1,9 +1,11 @@
+using System.Text.Json;
 using BuildingBlocks.Domain;
 using MediatR;
 using Tournaments.Application.Common.Interfaces;
 using Tournaments.Application.Features.Matches.RecordReplayResult;
 using Tournaments.Contracts.Matches;
 using Tournaments.Contracts.Replay;
+using Tournaments.Domain.Entities;
 using Tournaments.Domain.Repositories;
 
 namespace Tournaments.Application.Features.Matches.UploadMatchReplay;
@@ -18,6 +20,7 @@ public class UploadMatchReplayHandler : IRequestHandler<UploadMatchReplayCommand
     private readonly IReplayValidationService _validationService;
     private readonly IReplayRosterMatcherService _rosterMatcherService;
     private readonly ISystemSecuritySettingsRepository _securitySettingsRepository;
+    private readonly IPendingReplaySubmissionRepository? _pendingSubmissionRepository;
 
     public UploadMatchReplayHandler(
         IMatchSeriesRepository matchRepository,
@@ -27,7 +30,8 @@ public class UploadMatchReplayHandler : IRequestHandler<UploadMatchReplayCommand
         ISender sender,
         IReplayValidationService? validationService = null,
         IReplayRosterMatcherService? rosterMatcherService = null,
-        ISystemSecuritySettingsRepository? securitySettingsRepository = null)
+        ISystemSecuritySettingsRepository? securitySettingsRepository = null,
+        IPendingReplaySubmissionRepository? pendingSubmissionRepository = null)
     {
         _matchRepository = matchRepository;
         _draftSessionRepository = draftSessionRepository;
@@ -37,6 +41,7 @@ public class UploadMatchReplayHandler : IRequestHandler<UploadMatchReplayCommand
         _validationService = validationService ?? new ReplayValidationService();
         _rosterMatcherService = rosterMatcherService ?? new ReplayRosterMatcherService();
         _securitySettingsRepository = securitySettingsRepository ?? new DefaultSystemSecuritySettingsRepository();
+        _pendingSubmissionRepository = pendingSubmissionRepository;
     }
 
     public async Task<UploadMatchReplayResult> Handle(UploadMatchReplayCommand request, CancellationToken cancellationToken)
@@ -50,7 +55,7 @@ public class UploadMatchReplayHandler : IRequestHandler<UploadMatchReplayCommand
         var tournament = await _tournamentRepository.GetByIdAsync(series.TournamentId, cancellationToken);
 
         // 1. Valida estado da série, jogo sequencial e status do torneio
-        _validationService.ValidateSeriesAndTournamentState(series, tournament, request.GameNumber, securitySettings);
+        _validationService.ValidateSeriesAndTournamentState(series, tournament, request.GameNumber, securitySettings, request.IsAdmin);
 
         var teamAId = series.TeamAId!.Value;
         var teamBId = series.TeamBId!.Value;
@@ -66,6 +71,18 @@ public class UploadMatchReplayHandler : IRequestHandler<UploadMatchReplayCommand
 
         _validationService.ValidateCallerPermission(request.RequestUserId, teamA, teamB, request.IsAdmin);
 
+        var requestedOrNextGame = request.GameNumber ?? (series.Games.Count + 1);
+        if (!request.IsAdmin && _pendingSubmissionRepository is not null)
+        {
+            var existingPending = await _pendingSubmissionRepository.GetPendingBySeriesAndGameAsync(
+                series.Id, requestedOrNextGame, cancellationToken);
+            if (existingPending is not null)
+            {
+                throw new DomainException(
+                    $"Já existe um replay enviado para o Jogo #{requestedOrNextGame} aguardando aprovação da administração. Aguarde a análise antes de enviar novamente.");
+            }
+        }
+
         // 3. Executa o parser Go isolado
         var parsed = await _parserService.ParseReplayAsync(request.ReplayStream, request.FileName, cancellationToken);
         var summary = parsed.Sumario
@@ -76,6 +93,16 @@ public class UploadMatchReplayHandler : IRequestHandler<UploadMatchReplayCommand
         // 4. Valida anti-replay duplicado, janela temporal, contagem de jogadores e elenco estrito
         var allTournamentMatches = await _matchRepository.GetByTournamentIdAsync(series.TournamentId, cancellationToken);
         _validationService.ValidateReplayNotDuplicate(summary.MatchId, series.Id, request.GameNumber, allTournamentMatches);
+        if (_pendingSubmissionRepository is not null)
+        {
+            var pendingSameMatch = await _pendingSubmissionRepository.GetPendingByDotaMatchIdAsync(
+                series.TournamentId, summary.MatchId, cancellationToken);
+            if (pendingSameMatch is not null)
+            {
+                throw new DomainException(
+                    $"O replay da partida #{summary.MatchId} já foi enviado e está aguardando aprovação da administração.");
+            }
+        }
         _validationService.ValidateReplayTimestamp(summary.MatchId, summary.DataHoraInicio, tournament);
         _validationService.ValidateTeamPlayerCounts(playersReport.Radiant, playersReport.Dire);
         _validationService.ValidateRostersMatch(playersReport.Radiant, playersReport.Dire, teamA, teamB);
@@ -138,7 +165,59 @@ public class UploadMatchReplayHandler : IRequestHandler<UploadMatchReplayCommand
             teamBAegisStolen
         );
 
+        if (!request.IsAdmin && _pendingSubmissionRepository is not null)
+        {
+            var submittedByUserId = request.RequestUserId ?? Guid.Empty;
+            var payloadJson = JsonSerializer.Serialize(ingestionDto);
+            var submission = new PendingReplaySubmission(
+                series.TournamentId,
+                series.Id,
+                gameNumber,
+                submittedByUserId,
+                summary.MatchId,
+                winnerTeamId,
+                winnerTeamName,
+                durationSeconds,
+                teamAKills,
+                teamBKills,
+                payloadJson);
+
+            await _pendingSubmissionRepository.AddAsync(submission, cancellationToken);
+
+            return new UploadMatchReplayResult(
+                summary.MatchId,
+                winnerTeamId,
+                winnerTeamName,
+                gameNumber,
+                durationSeconds,
+                series.ScoreTeamA,
+                series.ScoreTeamB,
+                series.Status.ToString(),
+                $"Replay da partida #{summary.MatchId} validado e enviado para aprovação da administração. Aguarde a confirmação para contabilização no torneio.",
+                IsPendingApproval: true,
+                PendingSubmissionId: submission.Id);
+        }
+
         await _sender.Send(new RecordReplayResultCommand(ingestionDto), cancellationToken);
+
+        if (request.IsAdmin && _pendingSubmissionRepository is not null)
+        {
+            var stalePending = await _pendingSubmissionRepository.GetPendingBySeriesAndGameAsync(
+                series.Id, gameNumber, cancellationToken);
+            if (stalePending is not null)
+            {
+                if (request.RequestUserId is { } adminUserId && adminUserId != Guid.Empty)
+                {
+                    stalePending.Reject(adminUserId, "Substituído por envio direto da administração.");
+                }
+                else
+                {
+                    stalePending.SupersedeByAdmin("Substituído por envio direto da administração.");
+                }
+
+                await _pendingSubmissionRepository.UpdateAsync(stalePending, cancellationToken);
+            }
+        }
 
         var updatedSeries = await _matchRepository.GetByIdAsync(series.Id, cancellationToken);
 

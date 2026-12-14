@@ -33,12 +33,16 @@ public static class UserMapper
         this User user,
         string token,
         DateTime expiresAtUtc,
-        bool isRootOwner = false)
+        bool isRootOwner = false,
+        string? refreshToken = null,
+        DateTime? refreshTokenExpiresAtUtc = null)
     {
         return new AuthSessionDto(
             token,
             expiresAtUtc,
-            user.ToCurrentUserProfileDto(isRootOwner)
+            user.ToCurrentUserProfileDto(isRootOwner),
+            refreshToken,
+            refreshTokenExpiresAtUtc
         );
     }
 

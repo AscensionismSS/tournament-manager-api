@@ -2,6 +2,8 @@ using Asp.Versioning;
 using Identity.Application.Features.Auth.GetCurrentUser;
 using Identity.Application.Features.Auth.LinkSteam;
 using Identity.Application.Features.Auth.Login;
+using Identity.Application.Features.Auth.Logout;
+using Identity.Application.Features.Auth.RefreshSession;
 using Identity.Application.Features.Auth.RegisterWithInvitation;
 using Identity.Application.Features.Auth.UnlockSteam;
 using Identity.Contracts.Auth;
@@ -75,6 +77,35 @@ public class AuthController : ControllerBase
             request.SteamId
         ), ct);
         return result.ToActionResult("Falha no Registro");
+    }
+
+    [AllowAnonymous]
+    [EnableRateLimiting(ProductionSecurityValidator.RateLimitPolicyAuthRefresh)]
+    [HttpPost("refresh")]
+    public async Task<ActionResult<AuthSessionDto>> Refresh(
+        [FromBody] RefreshTokenApiRequest request,
+        CancellationToken ct)
+    {
+        var result = await _sender.Send(new RefreshSessionCommand(request.RefreshToken), ct);
+        return result.ToActionResult("Sessão Inválida ou Expirada", StatusCodes.Status401Unauthorized);
+    }
+
+    [Authorize]
+    [HttpPost("logout")]
+    public async Task<ActionResult<LogoutResponseDto>> Logout(
+        [FromBody] LogoutApiRequest? request,
+        CancellationToken ct)
+    {
+        var result = await _sender.Send(new LogoutCommand(request?.RefreshToken, RevokeAllSessions: false), ct);
+        return result.ToActionResult("Falha ao Encerrar Sessão");
+    }
+
+    [Authorize]
+    [HttpPost("logout-all")]
+    public async Task<ActionResult<LogoutResponseDto>> LogoutAll(CancellationToken ct)
+    {
+        var result = await _sender.Send(new LogoutCommand(null, RevokeAllSessions: true), ct);
+        return result.ToActionResult("Falha ao Encerrar Sessões");
     }
 
     [Authorize]

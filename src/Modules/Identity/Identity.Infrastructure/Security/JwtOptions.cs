@@ -7,5 +7,6 @@ public class JwtOptions
     public string SecretKey { get; set; } = string.Empty;
     public string Issuer { get; set; } = "TournamentCreator";
     public string Audience { get; set; } = "TournamentCreatorApp";
-    public int ExpiryMinutes { get; set; } = 43200; // 30 days
+    public int ExpiryMinutes { get; set; } = 15;
+    public int RefreshTokenExpiryDays { get; set; } = 30;
 }

@@ -2,10 +2,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Tournaments.Application.Common.Interfaces;
 using Tournaments.Domain.Repositories;
 using Tournaments.Infrastructure.Persistence;
 using Tournaments.Infrastructure.Repositories;
+using Tournaments.Infrastructure.Services;
 
 namespace Tournaments.Infrastructure;
 
@@ -41,9 +43,44 @@ public static class DependencyInjection
         services.AddScoped<ITournamentRepository, EfTournamentRepository>();
         services.AddScoped<IDraftSessionRepository, EfDraftSessionRepository>();
         services.AddScoped<IMatchSeriesRepository, EfMatchSeriesRepository>();
+        services.AddScoped<IPendingReplaySubmissionRepository, EfPendingReplaySubmissionRepository>();
         services.AddScoped<ISystemSecuritySettingsRepository, EfSystemSecuritySettingsRepository>();
         services.AddSingleton<Tournaments.Application.Common.Interfaces.IDotaReplayParserService, Tournaments.Infrastructure.ReplayParsing.GoCliReplayParserService>();
-        services.AddScoped<Tournaments.Application.Common.Interfaces.IFileStorageService, Tournaments.Infrastructure.Services.LocalFileStorageService>();
+
+        services.AddOptions<FileStorageOptions>()
+            .Configure<IServiceProvider>((opt, sp) =>
+            {
+                var resolvedConfig = sp.GetService<IConfiguration>() ?? configuration;
+                resolvedConfig?.GetSection(FileStorageOptions.SectionName).Bind(opt);
+
+                if (string.IsNullOrWhiteSpace(opt.Endpoint))
+                    opt.Endpoint = resolvedConfig?["R2_ENDPOINT"] ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(opt.BucketName))
+                    opt.BucketName = resolvedConfig?["R2_BUCKET_NAME"] ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(opt.AccessKeyId))
+                    opt.AccessKeyId = resolvedConfig?["R2_ACCESS_KEY_ID"] ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(opt.SecretAccessKey))
+                    opt.SecretAccessKey = resolvedConfig?["R2_SECRET_ACCESS_KEY"] ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(opt.PublicBaseUrl))
+                    opt.PublicBaseUrl = resolvedConfig?["R2_PUBLIC_BASE_URL"] ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(opt.Region))
+                    opt.Region = resolvedConfig?["R2_REGION"] ?? "auto";
+            });
+
+        services.AddSingleton<IBannerStoragePolicy, BannerStoragePolicy>();
+        services.AddScoped<LocalFileStorageService>();
+        services.AddHttpClient<S3CompatibleFileStorageService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.Add("User-Agent", "TournamentCreator/1.0");
+        });
+        services.AddScoped<IFileStorageService>(sp =>
+        {
+            var storageOptions = sp.GetRequiredService<IOptions<FileStorageOptions>>().Value;
+            return storageOptions.IsR2Configured
+                ? sp.GetRequiredService<S3CompatibleFileStorageService>()
+                : sp.GetRequiredService<LocalFileStorageService>();
+        });
 
         services.AddMemoryCache();
         services.AddOptions<Tournaments.Infrastructure.ExternalServices.PandaScore.PandaScoreOptions>()

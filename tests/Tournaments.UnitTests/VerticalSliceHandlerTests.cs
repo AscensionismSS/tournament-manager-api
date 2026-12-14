@@ -927,7 +927,8 @@ tournament.Start();
         await walkoverHandler.Handle(new RecordWalkoverCommand(gf.Id, t1), CancellationToken.None);
 
         var updatedTournament = await tournamentRepo.GetByIdAsync(tournament.Id);
-        Assert.Equal(TournamentStatus.Completed, updatedTournament!.Status);
+        Assert.Equal(TournamentStatus.Playoffs, updatedTournament!.Status);
+        Assert.Null(updatedTournament.EndDateUtc);
         Assert.Equal(t1, updatedTournament.ChampionId);
         Assert.Equal("Team 1", updatedTournament.ChampionName);
     }

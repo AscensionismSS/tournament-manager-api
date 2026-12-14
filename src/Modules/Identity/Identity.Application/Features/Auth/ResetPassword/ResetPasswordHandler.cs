@@ -15,6 +15,7 @@ public class ResetPasswordHandler : IRequestHandler<ResetPasswordCommand, Result
     private readonly IRootOwnerService? _rootOwnerService;
     private readonly IUserAuthStateCache? _authStateCache;
     private readonly IUserRealtimeNotifier? _userRealtimeNotifier;
+    private readonly IRefreshTokenRepository? _refreshTokenRepository;
 
     public ResetPasswordHandler(
         IUserRepository userRepository,
@@ -22,7 +23,8 @@ public class ResetPasswordHandler : IRequestHandler<ResetPasswordCommand, Result
         IPasswordHasher passwordHasher,
         IRootOwnerService? rootOwnerService = null,
         IUserAuthStateCache? authStateCache = null,
-        IUserRealtimeNotifier? userRealtimeNotifier = null)
+        IUserRealtimeNotifier? userRealtimeNotifier = null,
+        IRefreshTokenRepository? refreshTokenRepository = null)
     {
         _userRepository = userRepository;
         _recoveryRepository = recoveryRepository;
@@ -30,6 +32,7 @@ public class ResetPasswordHandler : IRequestHandler<ResetPasswordCommand, Result
         _rootOwnerService = rootOwnerService;
         _authStateCache = authStateCache;
         _userRealtimeNotifier = userRealtimeNotifier;
+        _refreshTokenRepository = refreshTokenRepository;
     }
 
     public async Task<Result<RecoveryActionResponseDto>> Handle(
@@ -75,6 +78,11 @@ public class ResetPasswordHandler : IRequestHandler<ResetPasswordCommand, Result
         recoveryToken.Consume(DateTime.UtcNow);
         await _recoveryRepository.UpdateAsync(recoveryToken, cancellationToken);
         await _recoveryRepository.InvalidateActiveTokensAsync(user.Id, RecoveryTokenType.PasswordReset, cancellationToken);
+
+        if (_refreshTokenRepository is not null)
+        {
+            await _refreshTokenRepository.RevokeAllForUserAsync(user.Id, DateTime.UtcNow, "PasswordReset", cancellationToken);
+        }
 
         _authStateCache?.Invalidate(user.Id);
         if (_userRealtimeNotifier is not null)

@@ -46,6 +46,7 @@ public partial class User : AggregateRoot<Guid>
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime? LastLoginAtUtc { get; private set; }
     public DateTime? PasswordChangedAtUtc { get; private set; }
+    public DateTime? TokensRevokedBeforeUtc { get; private set; }
 
     public UserPreferences Preferences { get; private set; } = UserPreferences.Default;
 
@@ -87,6 +88,11 @@ public partial class User : AggregateRoot<Guid>
         {
             PasswordChangedAtUtc = DateTime.UtcNow;
         }
+    }
+
+    public void RevokeAllSessions(DateTime? utcNow = null)
+    {
+        TokensRevokedBeforeUtc = utcNow ?? DateTime.UtcNow;
     }
 
     public void UpdateDisplayName(string newDisplayName)
@@ -190,6 +196,9 @@ public partial class User : AggregateRoot<Guid>
 
         if (Role == UserRole.SuperAdmin && requestingUser.Role != UserRole.SuperAdmin)
             throw new DomainException("Apenas outro SuperAdmin pode alterar o status de um SuperAdmin.");
+
+        if (Role == UserRole.TournamentAdmin && requestingUser.Role != UserRole.SuperAdmin)
+            throw new DomainException("Apenas um SuperAdmin pode alterar o status de um TournamentAdmin.");
 
         IsActive = isActive;
         StatusReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();

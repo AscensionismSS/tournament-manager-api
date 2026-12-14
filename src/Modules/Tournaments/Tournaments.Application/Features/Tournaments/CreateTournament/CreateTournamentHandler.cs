@@ -66,7 +66,8 @@ public class CreateTournamentHandler : IRequestHandler<CreateTournamentCommand, 
             formatConfigResult.Value,
             seriesConfigResult.Value,
             null,
-            request.BannerUrl);
+            request.BannerUrl,
+            request.StartDateUtc);
 
         if (request.EnableDraftMode)
         {

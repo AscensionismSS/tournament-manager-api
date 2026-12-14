@@ -1,3 +1,4 @@
+using Tournaments.Application.Features.Draft;
 using Tournaments.Contracts.Tournaments;
 using Tournaments.Domain.Entities;
 using Tournaments.Domain.Enums;
@@ -10,7 +11,8 @@ public static class TournamentMapper
     public static TournamentDto ToDto(
         this Tournament tournament,
         int? registeredPlayerCount = null,
-        IReadOnlyList<TournamentRegisteredPlayerDto>? draftPlayerPool = null)
+        IReadOnlyList<TournamentRegisteredPlayerDto>? draftPlayerPool = null,
+        DraftSession? draftSession = null)
     {
         var slots = tournament.GetOrBuildBracketSlots();
         int? minRequired = tournament.DraftSessionId.HasValue ? tournament.FormatConfig.TeamCount * 5 : null;
@@ -37,7 +39,7 @@ public static class TournamentMapper
             tournament.ChampionId,
             tournament.ChampionName,
             tournament.CreatedAtUtc,
-            tournament.Teams.Select(t => new TournamentTeamDto(t.Id, t.Name)).ToList(),
+            tournament.Teams.Select(t => MapTeamDto(t, draftSession)).ToList(),
             slots.Select(s => new BracketSlotDto(
                 s.Code,
                 s.Stage.ToString(),
@@ -59,8 +61,26 @@ public static class TournamentMapper
             canStartTournament,
             tournament.IsResultSubmissionLocked,
             tournament.ResultLockReason,
-            tournament.ResultLockedAtUtc
+            tournament.ResultLockedAtUtc,
+            tournament.StartDateUtc,
+            tournament.EndDateUtc
         );
+    }
+
+    private static TournamentTeamDto MapTeamDto(TournamentTeam team, DraftSession? draftSession)
+    {
+        var draftTeam = draftSession?.Teams.FirstOrDefault(dt => dt.Id == team.Id)
+            ?? draftSession?.Teams.FirstOrDefault(dt => string.Equals(dt.Name, team.Name, StringComparison.OrdinalIgnoreCase));
+
+        if (draftTeam is null)
+            return new TournamentTeamDto(team.Id, team.Name);
+
+        return new TournamentTeamDto(
+            team.Id,
+            team.Name,
+            draftTeam.CaptainId,
+            draftTeam.Starters.Select(p => p.ToDto()).ToList(),
+            draftTeam.Reserves.Select(p => p.ToDto()).ToList());
     }
 
     public static TournamentSummaryDto ToSummaryDto(
@@ -85,7 +105,9 @@ public static class TournamentMapper
             tournament.Teams.Count,
             registeredPlayerCount,
             minRequired,
-            tournament.IsResultSubmissionLocked
+            tournament.IsResultSubmissionLocked,
+            tournament.StartDateUtc,
+            tournament.EndDateUtc
         );
     }
 

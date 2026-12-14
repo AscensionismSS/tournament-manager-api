@@ -12,11 +12,12 @@ public class RemoveLastGameHandler : IRequestHandler<RemoveLastGameCommand>
     private readonly IBracketProgressionService _progressionService;
     private readonly ITournamentRepository? _tournamentRepository;
     private readonly ISystemSecuritySettingsRepository _securitySettingsRepository;
+    private readonly IUnitOfWork? _unitOfWork;
 
     public RemoveLastGameHandler(
         IMatchSeriesRepository matchRepository,
         IBracketProgressionService progressionService)
-        : this(matchRepository, progressionService, null, null)
+        : this(matchRepository, progressionService, null, null, null)
     {
     }
 
@@ -24,12 +25,14 @@ public class RemoveLastGameHandler : IRequestHandler<RemoveLastGameCommand>
         IMatchSeriesRepository matchRepository,
         IBracketProgressionService progressionService,
         ITournamentRepository? tournamentRepository,
-        ISystemSecuritySettingsRepository? securitySettingsRepository = null)
+        ISystemSecuritySettingsRepository? securitySettingsRepository = null,
+        IUnitOfWork? unitOfWork = null)
     {
         _matchRepository = matchRepository;
         _progressionService = progressionService;
         _tournamentRepository = tournamentRepository;
         _securitySettingsRepository = securitySettingsRepository ?? new DefaultSystemSecuritySettingsRepository();
+        _unitOfWork = unitOfWork;
     }
 
     public async Task Handle(RemoveLastGameCommand request, CancellationToken cancellationToken)
@@ -41,18 +44,18 @@ public class RemoveLastGameHandler : IRequestHandler<RemoveLastGameCommand>
             ?? throw new DomainException($"Série '{request.MatchSeriesId}' não encontrada.");
 
         var tournament = _tournamentRepository != null ? await _tournamentRepository.GetByIdAsync(series.TournamentId, cancellationToken) : null;
-        if (tournament != null && tournament.IsResultSubmissionLocked)
-        {
-            throw new DomainException($"O envio e alteração de resultados para este campeonato está bloqueado pela administração. Motivo: {tournament.ResultLockReason ?? "Não informado"}.");
-        }
+        MatchResultGuard.EnsureTournamentAllowsResultModification(tournament);
 
-        // Se a série estava concluída, desfaz a promoção de time na partida seguinte
-        if (series.Status == MatchSeriesStatus.Completed)
+        await MatchResultGuard.ExecuteAtomicAsync(_unitOfWork, async ct =>
         {
-            await _progressionService.UndoProgressionOnlyAsync(series, cancellationToken);
-        }
+            // Se a série estava concluída, desfaz a promoção de time na partida seguinte
+            if (series.Status == MatchSeriesStatus.Completed)
+            {
+                await _progressionService.UndoProgressionOnlyAsync(series, ct);
+            }
 
-        series.RemoveLastGame();
-        await _matchRepository.UpdateAsync(series, cancellationToken);
+            series.RemoveLastGame();
+            await _matchRepository.UpdateAsync(series, ct);
+        }, cancellationToken);
     }
 }

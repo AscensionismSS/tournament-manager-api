@@ -39,6 +39,7 @@ public static class DependencyInjection
                 opt.Issuer = fallbackJwtOptions.Issuer;
                 opt.Audience = fallbackJwtOptions.Audience;
                 opt.ExpiryMinutes = fallbackJwtOptions.ExpiryMinutes;
+                opt.RefreshTokenExpiryDays = fallbackJwtOptions.RefreshTokenExpiryDays;
 
                 var resolvedConfig = sp.GetService<IConfiguration>() ?? configuration;
                 resolvedConfig?.GetSection(JwtOptions.SectionName).Bind(opt);
@@ -86,6 +87,16 @@ public static class DependencyInjection
                     }
 
                     var authStateCache = context.HttpContext.RequestServices.GetRequiredService<IUserAuthStateCache>();
+                    var jtiClaim = context.Principal?.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Jti)?.Value
+                                ?? context.Principal?.FindFirst("jti")?.Value;
+                    if (!string.IsNullOrWhiteSpace(jtiClaim) && authStateCache.IsAccessTokenRevoked(jtiClaim))
+                    {
+                        const string loggedOutMsg = "Sua sessão foi encerrada. Faça login novamente.";
+                        context.HttpContext.Items["JwtAuthFailureDetail"] = loggedOutMsg;
+                        context.Fail(loggedOutMsg);
+                        return;
+                    }
+
                     var snapshot = await authStateCache.GetOrLoadAsync(
                         userId,
                         async ct =>
@@ -94,7 +105,7 @@ public static class DependencyInjection
                             var user = await userRepo.GetByIdAsync(userId, ct);
                             return user is null
                                 ? new UserAuthSnapshot(Exists: false, IsActive: false, Role: string.Empty)
-                                : new UserAuthSnapshot(Exists: true, IsActive: user.IsActive, Role: user.Role.ToString(), PasswordChangedAtUtc: user.PasswordChangedAtUtc);
+                                : new UserAuthSnapshot(Exists: true, IsActive: user.IsActive, Role: user.Role.ToString(), PasswordChangedAtUtc: user.PasswordChangedAtUtc, TokensRevokedBeforeUtc: user.TokensRevokedBeforeUtc);
                         },
                         context.HttpContext.RequestAborted);
 
@@ -115,6 +126,19 @@ public static class DependencyInjection
                             const string revokedMsg = "Sua sessão foi encerrada após alteração de senha. Faça login novamente.";
                             context.HttpContext.Items["JwtAuthFailureDetail"] = revokedMsg;
                             context.Fail(revokedMsg);
+                            return;
+                        }
+                    }
+
+                    if (snapshot.TokensRevokedBeforeUtc.HasValue)
+                    {
+                        var pwdIatClaim = context.Principal?.FindFirst("pwd_iat")?.Value;
+                        if (!long.TryParse(pwdIatClaim, out var issuedTicks) ||
+                            issuedTicks < snapshot.TokensRevokedBeforeUtc.Value.Ticks)
+                        {
+                            const string sessionRevokedMsg = "Sua sessão foi encerrada. Faça login novamente.";
+                            context.HttpContext.Items["JwtAuthFailureDetail"] = sessionRevokedMsg;
+                            context.Fail(sessionRevokedMsg);
                             return;
                         }
                     }
@@ -212,6 +236,7 @@ public static class DependencyInjection
 
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
         services.AddSingleton<IJwtTokenGenerator, JwtTokenGenerator>();
+        services.AddSingleton<IRefreshTokenGenerator, RefreshTokenGenerator>();
 
         var fallbackRootOwnerOptions = new RootOwnerOptions();
         configuration?.GetSection(RootOwnerOptions.SectionName).Bind(fallbackRootOwnerOptions);
@@ -272,6 +297,7 @@ public static class DependencyInjection
         services.AddScoped<IUserRepository, EfUserRepository>();
         services.AddScoped<IInvitationRepository, EfInvitationRepository>();
         services.AddScoped<IAccountRecoveryRepository, EfAccountRecoveryRepository>();
+        services.AddScoped<IRefreshTokenRepository, EfRefreshTokenRepository>();
 
         return services;
     }

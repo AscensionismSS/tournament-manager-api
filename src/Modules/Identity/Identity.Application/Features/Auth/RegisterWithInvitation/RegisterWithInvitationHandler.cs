@@ -15,6 +15,8 @@ public class RegisterWithInvitationHandler : IRequestHandler<RegisterWithInvitat
     private readonly IJwtTokenGenerator _jwtTokenGenerator;
     private readonly IOpenDotaProfileService _openDotaProfileService;
     private readonly IRootOwnerService? _rootOwnerService;
+    private readonly IRefreshTokenRepository? _refreshTokenRepository;
+    private readonly IRefreshTokenGenerator? _refreshTokenGenerator;
 
     public RegisterWithInvitationHandler(
         IInvitationRepository invitationRepository,
@@ -22,7 +24,9 @@ public class RegisterWithInvitationHandler : IRequestHandler<RegisterWithInvitat
         IPasswordHasher passwordHasher,
         IJwtTokenGenerator jwtTokenGenerator,
         IOpenDotaProfileService openDotaProfileService,
-        IRootOwnerService? rootOwnerService = null)
+        IRootOwnerService? rootOwnerService = null,
+        IRefreshTokenRepository? refreshTokenRepository = null,
+        IRefreshTokenGenerator? refreshTokenGenerator = null)
     {
         _invitationRepository = invitationRepository;
         _userRepository = userRepository;
@@ -30,6 +34,8 @@ public class RegisterWithInvitationHandler : IRequestHandler<RegisterWithInvitat
         _jwtTokenGenerator = jwtTokenGenerator;
         _openDotaProfileService = openDotaProfileService;
         _rootOwnerService = rootOwnerService;
+        _refreshTokenRepository = refreshTokenRepository;
+        _refreshTokenGenerator = refreshTokenGenerator;
     }
 
     public async Task<Result<AuthSessionDto>> Handle(RegisterWithInvitationCommand request, CancellationToken cancellationToken)
@@ -128,9 +134,24 @@ public class RegisterWithInvitationHandler : IRequestHandler<RegisterWithInvitat
 
         var (token, expiresAtUtc) = _jwtTokenGenerator.GenerateToken(user);
 
+        string? rawRefreshToken = null;
+        DateTime? refreshTokenExpiresAtUtc = null;
+        if (_refreshTokenRepository is not null && _refreshTokenGenerator is not null)
+        {
+            rawRefreshToken = _refreshTokenGenerator.GenerateRawToken();
+            var refreshHash = _refreshTokenGenerator.ComputeHash(rawRefreshToken);
+            var utcNow = DateTime.UtcNow;
+            var refreshExpiresAtUtc = utcNow.AddDays(Math.Max(1, _refreshTokenGenerator.RefreshTokenExpiryDays));
+            var refreshEntity = RefreshToken.Create(user.Id, refreshHash, refreshExpiresAtUtc, createdAtUtc: utcNow);
+            await _refreshTokenRepository.AddAsync(refreshEntity, cancellationToken);
+            refreshTokenExpiresAtUtc = refreshEntity.ExpiresAtUtc;
+        }
+
         return Result.Success(user.ToAuthSessionDto(
             token,
             expiresAtUtc,
-            isRootOwner: _rootOwnerService?.HasRootOwnerAuthority(user) == true));
+            isRootOwner: _rootOwnerService?.HasRootOwnerAuthority(user) == true,
+            refreshToken: rawRefreshToken,
+            refreshTokenExpiresAtUtc: refreshTokenExpiresAtUtc));
     }
 }

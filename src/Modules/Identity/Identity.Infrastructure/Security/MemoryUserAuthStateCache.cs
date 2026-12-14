@@ -61,5 +61,35 @@ public sealed class MemoryUserAuthStateCache : IUserAuthStateCache
         _memoryCache.Remove(GetCacheKey(userId));
     }
 
+    public void RevokeAccessToken(string jti, DateTime expiresAtUtc)
+    {
+        if (string.IsNullOrWhiteSpace(jti))
+            return;
+
+        var utcNow = DateTime.UtcNow;
+        var remaining = expiresAtUtc - utcNow;
+        if (remaining <= TimeSpan.FromMinutes(-1))
+            return;
+
+        var ttl = remaining > TimeSpan.FromSeconds(1)
+            ? remaining
+            : TimeSpan.FromSeconds(1);
+
+        _memoryCache.Set(GetRevokedJtiKey(jti), true, new MemoryCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = ttl
+        });
+    }
+
+    public bool IsAccessTokenRevoked(string jti)
+    {
+        if (string.IsNullOrWhiteSpace(jti))
+            return false;
+
+        return _memoryCache.TryGetValue(GetRevokedJtiKey(jti), out _);
+    }
+
+    private static string GetRevokedJtiKey(string jti) => $"identity:revoked-jti:{jti.Trim()}";
+
     private long GetEpoch(Guid userId) => _userEpochs.TryGetValue(userId, out var epoch) ? epoch : 0L;
 }
