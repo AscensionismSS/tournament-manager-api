@@ -202,13 +202,28 @@ public sealed class PlayerParticipationResolver : IPlayerParticipationResolver
 
         var lowerBracketFinal = tournamentSeries.FirstOrDefault(s =>
             s.Status == MatchSeriesStatus.Completed &&
-            (string.Equals(s.SlotCode, "LBF", StringComparison.OrdinalIgnoreCase) ||
+            (string.Equals(s.SlotCode, "LF", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(s.SlotCode, "LBF", StringComparison.OrdinalIgnoreCase) ||
              string.Equals(s.SlotCode, "LB_FINAL", StringComparison.OrdinalIgnoreCase) ||
              string.Equals(s.SlotCode, "LB-F", StringComparison.OrdinalIgnoreCase)));
 
-        if (lowerBracketFinal is not null && lowerBracketFinal.LoserTeamId == teamId)
+        if (lowerBracketFinal is not null)
         {
-            return "Top3";
+            return lowerBracketFinal.LoserTeamId == teamId ? "Top3" : "Participant";
+        }
+
+        if (tournament.FormatConfig.PlayoffFormat == PlayoffFormat.SingleElimination)
+        {
+            bool isSemifinalLoser = tournamentSeries.Any(s =>
+                s.Status == MatchSeriesStatus.Completed &&
+                (string.Equals(s.SlotCode, "SF1", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(s.SlotCode, "SF2", StringComparison.OrdinalIgnoreCase)) &&
+                s.LoserTeamId == teamId);
+
+            if (isSemifinalLoser)
+            {
+                return "Top3";
+            }
         }
 
         return "Participant";

@@ -14,7 +14,6 @@ namespace TournamentCreator.WebApi.Controllers.v1;
 [ApiVersion("1.0")]
 [Authorize(Roles = "SuperAdmin,TournamentAdmin")]
 [Route("api/v{version:apiVersion}/admin/preferences")]
-[Route("api/v{version:apiVersion}/users/me/preferences")]
 public class AdminPreferencesController : ControllerBase
 {
     private readonly ISender _sender;

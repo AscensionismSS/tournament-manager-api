@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using TournamentCreator.WebApi.Controllers.v1.Requests;
+using TournamentCreator.WebApi.Extensions;
 using TournamentCreator.WebApi.Services;
 using Tournaments.Application.Common.Interfaces;
 using Tournaments.Application.Features.Matches.GetTournamentMatches;
@@ -136,9 +137,7 @@ public class TournamentsController : ControllerBase
         return new EmptyResult();
     }
 
-    private string? ResolveStreamUserKey() =>
-        User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
-        ?? User?.FindFirst("sub")?.Value;
+    private string? ResolveStreamUserKey() => User.GetUserIdString();
 
     [HttpGet("{id:guid}/matches")]
     public async Task<ActionResult<IReadOnlyList<MatchSeriesSummaryDto>>> GetMatches(Guid id, CancellationToken ct) =>

@@ -25,7 +25,6 @@ public class TsurusLiveController : ControllerBase
     /// reutilizando o perfil competitivo do Dota 2, link da Twitch e status ao vivo.
     /// </summary>
     [HttpGet]
-    [HttpGet("overview")]
     public async Task<ActionResult<TsurusLiveOverviewDto>> GetOverview(CancellationToken ct)
     {
         var overview = await _sender.Send(new GetTsurusLiveOverviewQuery(), ct);

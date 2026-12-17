@@ -6,6 +6,7 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using TournamentCreator.WebApi.Extensions;
 using Tournaments.Application.Features.Security.GetSystemSecuritySettings;
 using Tournaments.Application.Features.Security.UpdateSystemSecuritySettings;
 using Tournaments.Contracts.Security;
@@ -62,10 +63,7 @@ public class AdminSecuritySettingsController : ControllerBase
         bool isRootOwnerCaller = false;
         if (User?.Identity?.IsAuthenticated == true && User.IsInRole("SuperAdmin"))
         {
-            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                ?? User.FindFirst("sub")?.Value;
-
-            if (Guid.TryParse(userIdClaim, out var callerUserId) && callerUserId != Guid.Empty)
+            if (User.GetUserId() is { } callerUserId)
             {
                 var caller = await _userRepository.GetByIdAsync(callerUserId, ct);
                 isRootOwnerCaller = _rootOwnerService.HasRootOwnerAuthority(caller);
@@ -89,10 +87,7 @@ public class AdminSecuritySettingsController : ControllerBase
         [FromBody] UpdateSystemSecuritySettingsRequest request,
         CancellationToken ct)
     {
-        var userIdClaim = User?.FindFirst(ClaimTypes.NameIdentifier)?.Value
-            ?? User?.FindFirst("sub")?.Value;
-
-        if (!Guid.TryParse(userIdClaim, out var callerUserId) || callerUserId == Guid.Empty)
+        if (User.GetUserId() is not { } callerUserId)
         {
             return ForbiddenRootOwner();
         }

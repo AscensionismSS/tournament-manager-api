@@ -351,4 +351,105 @@ public class PlayerStatsTests
         public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) => throw new NotImplementedException();
     }
+
+    [Fact]
+    public void ResolveParticipations_ShouldAwardTop3InDoubleEliminationUsingLfSlot_AndInSingleEliminationUsingSfSlots()
+    {
+        var resolver = new PlayerParticipationResolver();
+
+        var p1 = Guid.NewGuid();
+        var p2 = Guid.NewGuid();
+        var p3 = Guid.NewGuid();
+        var p4 = Guid.NewGuid();
+        var t1 = Guid.NewGuid();
+        var t2 = Guid.NewGuid();
+        var t3 = Guid.NewGuid();
+        var t4 = Guid.NewGuid();
+
+        static DraftTeam MakeTeam(Guid teamId, Guid captainId, string name)
+        {
+            var dt = new DraftTeam(captainId, name, null);
+            typeof(DraftTeam).GetProperty("Id")!.SetValue(dt, teamId);
+            dt.Rename(name);
+            return dt;
+        }
+
+        static void AddTeamsToDraft(DraftSession draft, params DraftTeam[] teams)
+        {
+            var field = typeof(DraftSession).GetField("_teams", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            var list = (List<DraftTeam>)field.GetValue(draft)!;
+            list.AddRange(teams);
+        }
+
+        // 1. Double Elimination com SlotCode "LF" (padrão de DoubleEliminationBracketBuilder)
+        var doubleElim = new Tournament(
+            "Double Elim Cup",
+            TournamentFormatConfig.Create(TournamentType.DirectPlayoffs, PlayoffFormat.DoubleElimination, 4, 1).Value,
+            SeriesConfig.Create(null, SeriesFormat.Bo3, SeriesFormat.Bo3).Value);
+        doubleElim.AddTeam(t1, "T1");
+        doubleElim.AddTeam(t2, "T2");
+        doubleElim.AddTeam(t3, "T3");
+        doubleElim.AddTeam(t4, "T4");
+        doubleElim.Start();
+        doubleElim.CrownChampion(t1, "T1");
+        doubleElim.Complete();
+
+        var deDraft = new DraftSession(doubleElim.Id, 4);
+        AddTeamsToDraft(deDraft, MakeTeam(t1, p1, "T1"), MakeTeam(t2, p2, "T2"), MakeTeam(t3, p3, "T3"), MakeTeam(t4, p4, "T4"));
+
+        var deLf = new MatchSeries(doubleElim.Id, "LF", SeriesFormat.Bo3, round: 2);
+        deLf.AssignTeams(t2, "T2", t3, "T3");
+        deLf.RecordGameManual(t2, 1800, 20, 10, gameNumber: 1);
+        deLf.RecordGameManual(t2, 1800, 20, 10, gameNumber: 2);
+
+        var deGf = new MatchSeries(doubleElim.Id, "GF", SeriesFormat.Bo3, round: 3);
+        deGf.AssignTeams(t1, "T1", t2, "T2");
+        deGf.RecordGameManual(t1, 1800, 20, 10, gameNumber: 1);
+        deGf.RecordGameManual(t1, 1800, 20, 10, gameNumber: 2);
+
+        // 2. Single Elimination com SlotCodes "SF1" e "SF2"
+        var singleElim = new Tournament(
+            "Single Elim Cup",
+            TournamentFormatConfig.Create(TournamentType.DirectPlayoffs, PlayoffFormat.SingleElimination, 4, 1).Value,
+            SeriesConfig.Create(null, SeriesFormat.Bo3, SeriesFormat.Bo3).Value);
+        singleElim.AddTeam(t1, "T1");
+        singleElim.AddTeam(t2, "T2");
+        singleElim.AddTeam(t3, "T3");
+        singleElim.AddTeam(t4, "T4");
+        singleElim.Start();
+        singleElim.CrownChampion(t1, "T1");
+        singleElim.Complete();
+
+        var seDraft = new DraftSession(singleElim.Id, 4);
+        AddTeamsToDraft(seDraft, MakeTeam(t1, p1, "T1"), MakeTeam(t2, p2, "T2"), MakeTeam(t3, p3, "T3"), MakeTeam(t4, p4, "T4"));
+
+        var seSf1 = new MatchSeries(singleElim.Id, "SF1", SeriesFormat.Bo3, round: 1);
+        seSf1.AssignTeams(t1, "T1", t4, "T4");
+        seSf1.RecordGameManual(t1, 1800, 20, 10, gameNumber: 1);
+        seSf1.RecordGameManual(t1, 1800, 20, 10, gameNumber: 2);
+
+        var seSf2 = new MatchSeries(singleElim.Id, "SF2", SeriesFormat.Bo3, round: 1);
+        seSf2.AssignTeams(t2, "T2", t3, "T3");
+        seSf2.RecordGameManual(t2, 1800, 20, 10, gameNumber: 1);
+        seSf2.RecordGameManual(t2, 1800, 20, 10, gameNumber: 2);
+
+        var seGf = new MatchSeries(singleElim.Id, "GF", SeriesFormat.Bo3, round: 2);
+        seGf.AssignTeams(t1, "T1", t2, "T2");
+        seGf.RecordGameManual(t1, 1800, 20, 10, gameNumber: 1);
+        seGf.RecordGameManual(t1, 1800, 20, 10, gameNumber: 2);
+
+        var tournaments = new[] { doubleElim, singleElim };
+        var drafts = new[] { deDraft, seDraft };
+        var series = new[] { deLf, deGf, seSf1, seSf2, seGf };
+
+        Assert.Equal("Top3", resolver.ResolveParticipations(p3, null, tournaments, drafts, series)
+            .Single(p => p.Tournament.Id == doubleElim.Id).Placement);
+        Assert.Equal("Participant", resolver.ResolveParticipations(p4, null, tournaments, drafts, series)
+            .Single(p => p.Tournament.Id == doubleElim.Id).Placement);
+
+        Assert.Equal("Top3", resolver.ResolveParticipations(p3, null, tournaments, drafts, series)
+            .Single(p => p.Tournament.Id == singleElim.Id).Placement);
+        Assert.Equal("Top3", resolver.ResolveParticipations(p4, null, tournaments, drafts, series)
+            .Single(p => p.Tournament.Id == singleElim.Id).Placement);
+    }
 }

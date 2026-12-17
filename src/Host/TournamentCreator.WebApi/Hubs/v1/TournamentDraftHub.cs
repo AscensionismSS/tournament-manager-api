@@ -2,6 +2,7 @@ using Identity.Application.Common.Interfaces;
 using Identity.Domain.Repositories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using TournamentCreator.WebApi.Extensions;
 using TournamentCreator.WebApi.Services;
 using Tournaments.Domain.Repositories;
 
@@ -23,28 +24,22 @@ public class TournamentDraftHub : Hub<ITournamentDraftClient>
 
     public override async Task OnConnectedAsync()
     {
-        if (Context.User?.Identity?.IsAuthenticated == true)
+        if (Context.User?.Identity?.IsAuthenticated == true && Context.User.GetUserId() is { } userId)
         {
-            var userIdClaim = Context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
-                              ?? Context.User.FindFirst("sub")?.Value;
-
-            if (Guid.TryParse(userIdClaim, out var userId) && userId != Guid.Empty)
+            try
             {
-                try
-                {
-                    await ResolveAuthenticatedUserAsync("Acesso negado: sessão inválida.");
-                }
-                catch (HubException ex)
-                {
-                    _logger.LogWarning("Conexão SignalR {ConnectionId} do usuário {UserId} rejeitada na entrada: {Reason}", Context.ConnectionId, userId, ex.Message);
-                    Context.Abort();
-                    return;
-                }
-
-                _connectionRegistry?.Register(userId, Context);
-                await Groups.AddToGroupAsync(Context.ConnectionId, GetUserGroupName(userId));
-                _logger.LogInformation("Cliente {ConnectionId} autenticado associado automaticamente ao grupo {Group}", Context.ConnectionId, GetUserGroupName(userId));
+                await ResolveAuthenticatedUserAsync("Acesso negado: sessão inválida.");
             }
+            catch (HubException ex)
+            {
+                _logger.LogWarning("Conexão SignalR {ConnectionId} do usuário {UserId} rejeitada na entrada: {Reason}", Context.ConnectionId, userId, ex.Message);
+                Context.Abort();
+                return;
+            }
+
+            _connectionRegistry?.Register(userId, Context);
+            await Groups.AddToGroupAsync(Context.ConnectionId, GetUserGroupName(userId));
+            _logger.LogInformation("Cliente {ConnectionId} autenticado associado automaticamente ao grupo {Group}", Context.ConnectionId, GetUserGroupName(userId));
         }
 
         await base.OnConnectedAsync();
@@ -52,10 +47,7 @@ public class TournamentDraftHub : Hub<ITournamentDraftClient>
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
-        var userIdClaim = Context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
-                          ?? Context.User?.FindFirst("sub")?.Value;
-
-        if (Guid.TryParse(userIdClaim, out var userId) && userId != Guid.Empty)
+        if (Context.User.GetUserId() is { } userId)
         {
             _connectionRegistry?.Unregister(userId, Context.ConnectionId);
         }
@@ -165,14 +157,11 @@ public class TournamentDraftHub : Hub<ITournamentDraftClient>
         if (Context.User?.Identity?.IsAuthenticated != true)
             throw new HubException(accessDeniedMessage);
 
-        var callerUserId = Context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
-                           ?? Context.User.FindFirst("sub")?.Value;
-
-        if (!Guid.TryParse(callerUserId, out var authenticatedUserId) || authenticatedUserId == Guid.Empty)
+        if (Context.User.GetUserId() is not { } authenticatedUserId)
             throw new HubException(accessDeniedMessage);
 
         bool isSuperAdmin = Context.User.IsInRole("SuperAdmin");
-        bool isAdmin = isSuperAdmin || Context.User.IsInRole("TournamentAdmin");
+        bool isAdmin = Context.User.IsTournamentOrSuperAdmin();
         var requestServices = Context.GetHttpContext()?.RequestServices;
 
         if (requestServices?.GetService<IUserAuthStateCache>() is { } authStateCache &&

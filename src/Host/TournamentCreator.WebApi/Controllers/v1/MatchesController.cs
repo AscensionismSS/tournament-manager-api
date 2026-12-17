@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using TournamentCreator.WebApi.Controllers.v1.Requests;
+using TournamentCreator.WebApi.Extensions;
 using TournamentCreator.WebApi.Services;
 using Tournaments.Application.Features.Matches.ApprovePendingReplaySubmission;
 using Tournaments.Application.Features.Matches.GetMatchById;
@@ -155,8 +156,6 @@ public class MatchesController : ControllerBase
     }
 
     [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
-    [HttpPost("{id:guid}/games/remove-last")]
-    [HttpPost("{id:guid}/games/last")]
     [HttpDelete("{id:guid}/games/last")]
     public async Task<ActionResult<ActionMessageDto>> RemoveLastGame(
         Guid id,
@@ -169,7 +168,6 @@ public class MatchesController : ControllerBase
 
     [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
     [HttpPut("{id:guid}/games/{gameNumber:int}/walkover")]
-    [HttpPost("{id:guid}/games/{gameNumber:int}/walkover")]
     public async Task<ActionResult<ActionMessageDto>> UpdateGameWalkover(
         Guid id,
         int gameNumber,
@@ -193,7 +191,6 @@ public class MatchesController : ControllerBase
 
     [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
     [HttpPut("{id:guid}/games/{gameNumber:int}")]
-    [HttpPost("{id:guid}/games/{gameNumber:int}")]
     public async Task<ActionResult<ActionMessageDto>> UpdateGameResult(
         Guid id,
         int gameNumber,
@@ -218,7 +215,6 @@ public class MatchesController : ControllerBase
 
     [Authorize]
     [EnableRateLimiting(ProductionSecurityValidator.RateLimitPolicyUploadStrict)]
-    [HttpPost("{id:guid}/upload-replay")]
     [HttpPost("{id:guid}/replay")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(350 * 1024 * 1024)] // 350 MB
@@ -239,7 +235,6 @@ public class MatchesController : ControllerBase
 
     [Authorize]
     [EnableRateLimiting(ProductionSecurityValidator.RateLimitPolicyUploadStrict)]
-    [HttpPut("{id:guid}/games/{gameNumber:int}/replay")]
     [HttpPost("{id:guid}/games/{gameNumber:int}/replay")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(350 * 1024 * 1024)] // 350 MB
@@ -273,14 +268,6 @@ public class MatchesController : ControllerBase
         return Ok(await _sender.Send(cmd, ct));
     }
 
-    private (Guid? userId, bool isAdmin) ResolveCallerIdentity()
-    {
-        var isAdmin = User?.IsInRole("TournamentAdmin") == true || User?.IsInRole("SuperAdmin") == true;
-        var claimId = User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
-            ?? User?.FindFirst("sub")?.Value;
-
-        return Guid.TryParse(claimId, out var parsedClaimId)
-            ? (parsedClaimId, isAdmin)
-            : (null, isAdmin);
-    }
+    private (Guid? userId, bool isAdmin) ResolveCallerIdentity() =>
+        (User.GetUserId(), User.IsTournamentOrSuperAdmin());
 }

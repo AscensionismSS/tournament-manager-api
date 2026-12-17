@@ -6,6 +6,7 @@ using Identity.Contracts.Members;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using TournamentCreator.WebApi.Extensions;
 using Tournaments.Application.Features.Players.GetPlayerMatches;
 using Tournaments.Application.Features.Players.GetPlayerStats;
 using Tournaments.Application.Features.Players.GetPlayerTitles;
@@ -173,10 +174,7 @@ public class PlayersController : ControllerBase
 
     private async Task<(Guid PlayerId, PlayerProfileSummaryDto Profile)?> ResolveSelfAsync(CancellationToken ct)
     {
-        var claim = User?.FindFirst(ClaimTypes.NameIdentifier)?.Value
-            ?? User?.FindFirst("sub")?.Value;
-
-        if (!Guid.TryParse(claim, out var userId) || userId == Guid.Empty)
+        if (User.GetUserId() is not { } userId)
         {
             return null;
         }

@@ -77,8 +77,6 @@ public class InvitationsController : ControllerBase
     }
 
     [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
-    [HttpDelete("{id:guid}")]
-    [HttpDelete("{id:guid}/revoke")]
     [HttpPost("{id:guid}/revoke")]
     public async Task<ActionResult<InvitationRevokedDto>> RevokeInvitation(Guid id, CancellationToken ct)
     {

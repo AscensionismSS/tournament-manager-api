@@ -26,7 +26,6 @@ public class ProMatchesController : ControllerBase
     /// Exclusivo para usuários autenticados.
     /// </summary>
     [HttpGet]
-    [HttpGet("overview")]
     public async Task<ActionResult<ProMatchesOverviewDto>> GetOverview(CancellationToken ct)
     {
         var overview = await _sender.Send(new GetProMatchesOverviewQuery(), ct);

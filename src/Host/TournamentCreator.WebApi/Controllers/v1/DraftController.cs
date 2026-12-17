@@ -5,6 +5,7 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TournamentCreator.WebApi.Controllers.v1.Requests;
+using TournamentCreator.WebApi.Extensions;
 using Tournaments.Application.Features.Draft.AddLatePlayerToPool;
 using Tournaments.Application.Features.Draft.AddPlayerToPool;
 using Tournaments.Application.Features.Draft.AdvanceToCaptainOrderSelection;
@@ -181,20 +182,17 @@ public class DraftController : ControllerBase
         Ok(await _sender.Send(new SelectCaptainCommand(draftSessionId, request.PlayerId, request.ExpectedVersion, request.TeamId), ct));
 
     [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
-    [HttpDelete("{draftSessionId:guid}/captains/{teamId:guid}")]
     [HttpDelete("{draftSessionId:guid}/captain/{teamId:guid}")]
     public async Task<ActionResult<DraftStateSnapshotDto>> RemoveCaptain(Guid draftSessionId, Guid teamId, [FromQuery] int expectedVersion, CancellationToken ct) =>
         Ok(await _sender.Send(new RemoveCaptainCommand(draftSessionId, teamId, expectedVersion), ct));
 
     [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
-    [HttpPost("{draftSessionId:guid}/advance-to-order-selection")]
     [HttpPost("{draftSessionId:guid}/advance-to-order")]
     public async Task<ActionResult<DraftStateSnapshotDto>> AdvanceToOrderSelection(Guid draftSessionId, [FromBody] VersionOnlyRequest request, CancellationToken ct) =>
         Ok(await _sender.Send(new AdvanceToCaptainOrderSelectionCommand(draftSessionId, request.ExpectedVersion), ct));
 
     [Authorize]
     [HttpDelete("{draftSessionId:guid}/pool/{playerId:guid}")]
-    [HttpDelete("{draftSessionId:guid}/player/{playerId:guid}")]
     public async Task<ActionResult<DraftStateSnapshotDto>> RemovePlayerFromPool(Guid draftSessionId, Guid playerId, [FromQuery] int? expectedVersion, CancellationToken ct)
     {
         var (actingUserId, isAdmin) = GetActingUserContext();
@@ -202,7 +200,6 @@ public class DraftController : ControllerBase
     }
 
     [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
-    [HttpPost("{draftSessionId:guid}/captains/finalize-order")]
     [HttpPost("{draftSessionId:guid}/finalize-order")]
     public async Task<ActionResult<DraftStateSnapshotDto>> FinalizeCaptainOrder(Guid draftSessionId, [FromBody] FinalizeOrderRequest request, CancellationToken ct) =>
         Ok(await _sender.Send(new FinalizeCaptainOrderCommand(draftSessionId, request.OrderType, request.ManualOrderIds, request.ExpectedVersion), ct));
@@ -213,39 +210,32 @@ public class DraftController : ControllerBase
         Ok(await _sender.Send(new PickStarterPlayerCommand(draftSessionId, request.PlayerId, request.ExpectedVersion), ct));
 
     [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
-    [HttpPost("{draftSessionId:guid}/substitutions/start")]
     [HttpPost("{draftSessionId:guid}/substitution/start")]
     public async Task<ActionResult<DraftStateSnapshotDto>> StartSubstitution(Guid draftSessionId, [FromBody] StartSubstitutionRequest request, CancellationToken ct) =>
         Ok(await _sender.Send(new StartSubstitutionCommand(draftSessionId, request.PlayerId, request.TeamId, request.ExpectedVersion), ct));
 
     [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
-    [HttpPost("{draftSessionId:guid}/substitutions/confirm")]
     [HttpPost("{draftSessionId:guid}/substitution/confirm")]
     public async Task<ActionResult<DraftStateSnapshotDto>> ConfirmSubstitution(Guid draftSessionId, [FromBody] ConfirmSubstitutionRequest request, CancellationToken ct) =>
         Ok(await _sender.Send(new ConfirmSubstitutionCommand(draftSessionId, request.NewPlayerId, request.ExpectedVersion), ct));
 
     [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
-    [HttpPost("{draftSessionId:guid}/substitutions/cancel")]
     [HttpPost("{draftSessionId:guid}/substitution/cancel")]
     public async Task<ActionResult<DraftStateSnapshotDto>> CancelSubstitution(Guid draftSessionId, [FromBody] VersionOnlyRequest request, CancellationToken ct) =>
         Ok(await _sender.Send(new CancelSubstitutionCommand(draftSessionId, request.ExpectedVersion), ct));
 
     [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
     [HttpPost("{draftSessionId:guid}/advance-to-substitutes")]
-    [HttpPost("{draftSessionId:guid}/advance-to-reserves")]
     public async Task<ActionResult<DraftStateSnapshotDto>> AdvanceToSubstitutes(Guid draftSessionId, [FromBody] VersionOnlyRequest request, CancellationToken ct) =>
         Ok(await _sender.Send(new AdvanceToSubstitutesCommand(draftSessionId, request.ExpectedVersion), ct));
 
     [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
-    [HttpPost("{draftSessionId:guid}/reserves")]
     [HttpPost("{draftSessionId:guid}/reserve")]
     public async Task<ActionResult<DraftStateSnapshotDto>> AllocateReserve(Guid draftSessionId, [FromBody] AllocateReserveRequest request, CancellationToken ct) =>
         Ok(await _sender.Send(new AllocateReserveCommand(draftSessionId, request.TeamId, request.PlayerId, request.ExpectedVersion), ct));
 
     [Authorize(Roles = "TournamentAdmin,SuperAdmin")]
     [HttpDelete("{draftSessionId:guid}/teams/{teamId:guid}/reserves/{playerId:guid}")]
-    [HttpDelete("{draftSessionId:guid}/teams/{teamId:guid}/reserve/{playerId:guid}")]
-    [HttpDelete("{draftSessionId:guid}/reserves/{teamId:guid}/{playerId:guid}")]
     public async Task<ActionResult<DraftStateSnapshotDto>> RemoveReserve(Guid draftSessionId, Guid teamId, Guid playerId, [FromQuery] int expectedVersion, CancellationToken ct) =>
         Ok(await _sender.Send(new RemoveReserveCommand(draftSessionId, teamId, playerId, expectedVersion), ct));
 
@@ -312,10 +302,6 @@ public class DraftController : ControllerBase
         if (User?.Identity?.IsAuthenticated != true)
             return (string.Empty, false);
 
-        var actingUserId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-            ?? User.FindFirst("sub")?.Value
-            ?? string.Empty;
-        var isAdmin = User.IsInRole("TournamentAdmin") || User.IsInRole("SuperAdmin");
-        return (actingUserId, isAdmin);
+        return (User.GetUserIdString() ?? string.Empty, User.IsTournamentOrSuperAdmin());
     }
 }
