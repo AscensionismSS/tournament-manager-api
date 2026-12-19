@@ -88,7 +88,27 @@ public record PlayerTitlesDto(
     int RunnerUpCount,
     int Top3Count,
     IReadOnlyList<PlayerTitleEntryDto> Titles,
-    IReadOnlyList<PlayerTournamentHistoryItemDto> TournamentsHistory
+    IReadOnlyList<PlayerTournamentHistoryItemDto> TournamentsHistory,
+    IReadOnlyList<PlayerEditionAwardDto>? EditionAwards = null
+);
+
+public record PlayerEditionAwardDto(
+    Guid TournamentId,
+    string TournamentName,
+    string? BannerUrl,
+    Guid TeamId,
+    string TeamName,
+    string AwardCode,
+    string Category,
+    string Title,
+    string Description,
+    double Value,
+    string DisplayValue,
+    int HeroId,
+    string? HeroName,
+    Guid MatchSeriesId,
+    int GameNumber,
+    DateTime AwardedAtUtc
 );
 
 public record PlayerTitleEntryDto(

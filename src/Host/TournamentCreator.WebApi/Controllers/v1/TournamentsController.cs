@@ -14,6 +14,7 @@ using Tournaments.Application.Features.Tournaments.CloseRegistrations;
 using Tournaments.Application.Features.Tournaments.CompleteTournament;
 using Tournaments.Application.Features.Tournaments.CreateTournament;
 using Tournaments.Application.Features.Tournaments.DeleteTournament;
+using Tournaments.Application.Features.Tournaments.GetTournamentAwards;
 using Tournaments.Application.Features.Tournaments.GetTournamentById;
 using Tournaments.Application.Features.Tournaments.GetTournamentFormatOptions;
 using Tournaments.Application.Features.Tournaments.GetTournaments;
@@ -89,6 +90,15 @@ public class TournamentsController : ControllerBase
         return tournament is null
             ? NotFound(new ProblemDetails { Status = StatusCodes.Status404NotFound, Title = "Torneio Não Encontrado", Detail = $"O campeonato '{id}' não foi encontrado." })
             : Ok(tournament);
+    }
+
+    [HttpGet("{id:guid}/awards")]
+    public async Task<ActionResult<TournamentAwardsDto>> GetAwards(Guid id, CancellationToken ct)
+    {
+        var awards = await _sender.Send(new GetTournamentAwardsQuery(id), ct);
+        return awards is null
+            ? NotFound(new ProblemDetails { Status = StatusCodes.Status404NotFound, Title = "Torneio Não Encontrado", Detail = $"O campeonato '{id}' não foi encontrado." })
+            : Ok(awards);
     }
 
     [HttpGet("{id:guid}/sync")]

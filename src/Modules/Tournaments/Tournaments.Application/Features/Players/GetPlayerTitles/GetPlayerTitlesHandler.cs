@@ -13,17 +13,20 @@ public class GetPlayerTitlesHandler : IRequestHandler<GetPlayerTitlesQuery, Play
     private readonly IDraftSessionRepository _draftSessionRepository;
     private readonly IMatchSeriesRepository _matchSeriesRepository;
     private readonly IPlayerParticipationResolver _participationResolver;
+    private readonly ITournamentPlayerAwardRepository? _awardRepository;
 
     public GetPlayerTitlesHandler(
         ITournamentRepository tournamentRepository,
         IDraftSessionRepository draftSessionRepository,
         IMatchSeriesRepository matchSeriesRepository,
-        IPlayerParticipationResolver participationResolver)
+        IPlayerParticipationResolver participationResolver,
+        ITournamentPlayerAwardRepository? awardRepository = null)
     {
         _tournamentRepository = tournamentRepository;
         _draftSessionRepository = draftSessionRepository;
         _matchSeriesRepository = matchSeriesRepository;
         _participationResolver = participationResolver;
+        _awardRepository = awardRepository;
     }
 
     public async Task<PlayerTitlesDto> Handle(GetPlayerTitlesQuery request, CancellationToken cancellationToken)
@@ -38,12 +41,14 @@ public class GetPlayerTitlesHandler : IRequestHandler<GetPlayerTitlesQuery, Play
 
         if (tournamentIds.Count == 0)
         {
+            var emptyEditionAwards = await LoadPlayerEditionAwardsAsync(request.PlayerId, extIds, cancellationToken);
             return new PlayerTitlesDto(
                 0,
                 0,
                 0,
                 Array.Empty<PlayerTitleEntryDto>(),
-                Array.Empty<PlayerTournamentHistoryItemDto>());
+                Array.Empty<PlayerTournamentHistoryItemDto>(),
+                emptyEditionAwards);
         }
 
         var tournaments = await _tournamentRepository.GetByIdsAsync(tournamentIds, cancellationToken);
@@ -111,12 +116,49 @@ public class GetPlayerTitlesHandler : IRequestHandler<GetPlayerTitlesQuery, Play
 
         int runnerUpCount = participations.Count(p => p.Placement == "RunnerUp");
         int top3Count = participations.Count(p => p.Placement == "Top3");
+        var editionAwards = await LoadPlayerEditionAwardsAsync(request.PlayerId, extIds, cancellationToken);
 
         return new PlayerTitlesDto(
             titles.Count,
             runnerUpCount,
             top3Count,
             titles,
-            history);
+            history,
+            editionAwards);
+    }
+
+    private async Task<IReadOnlyList<PlayerEditionAwardDto>> LoadPlayerEditionAwardsAsync(
+        Guid playerId,
+        IReadOnlyList<string> extIds,
+        CancellationToken cancellationToken)
+    {
+        if (_awardRepository is null)
+        {
+            return Array.Empty<PlayerEditionAwardDto>();
+        }
+
+        var candidateIds = new List<string>(extIds.Count + 1) { playerId.ToString() };
+        candidateIds.AddRange(extIds);
+
+        var awards = await _awardRepository.GetByPlayerAsync(playerId, candidateIds, cancellationToken);
+        return awards
+            .Select(a => new PlayerEditionAwardDto(
+                a.TournamentId,
+                a.TournamentName,
+                a.TournamentBannerUrl,
+                a.TeamId,
+                a.TeamName,
+                a.AwardCode,
+                a.Category,
+                a.Title,
+                a.Description,
+                a.Value,
+                a.DisplayValue,
+                a.HeroId,
+                a.HeroName,
+                a.MatchSeriesId,
+                a.GameNumber,
+                a.AwardedAtUtc))
+            .ToList();
     }
 }

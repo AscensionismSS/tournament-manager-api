@@ -168,3 +168,39 @@ public class InMemorySystemSecuritySettingsRepository : ISystemSecuritySettingsR
         return Task.CompletedTask;
     }
 }
+
+public class InMemoryTournamentPlayerAwardRepository : ITournamentPlayerAwardRepository
+{
+    private readonly List<TournamentPlayerAward> _awards = [];
+
+    public Task<IReadOnlyList<TournamentPlayerAward>> GetByTournamentIdAsync(Guid tournamentId, CancellationToken ct = default)
+    {
+        IReadOnlyList<TournamentPlayerAward> result = _awards
+            .Where(a => a.TournamentId == tournamentId)
+            .OrderBy(a => a.AwardCode)
+            .ToList();
+        return Task.FromResult(result);
+    }
+
+    public Task<IReadOnlyList<TournamentPlayerAward>> GetByPlayerAsync(
+        Guid playerId,
+        IReadOnlyCollection<string> candidateExternalIds,
+        CancellationToken ct = default)
+    {
+        var extIds = candidateExternalIds.ToHashSet(StringComparer.Ordinal);
+        IReadOnlyList<TournamentPlayerAward> result = _awards
+            .Where(a => a.DraftPlayerId == playerId || (a.ExternalUserId is not null && extIds.Contains(a.ExternalUserId)))
+            .OrderByDescending(a => a.AwardedAtUtc)
+            .ToList();
+        return Task.FromResult(result);
+    }
+
+    public Task<bool> ExistsForTournamentAsync(Guid tournamentId, CancellationToken ct = default) =>
+        Task.FromResult(_awards.Any(a => a.TournamentId == tournamentId));
+
+    public Task AddRangeAsync(IReadOnlyCollection<TournamentPlayerAward> awards, CancellationToken ct = default)
+    {
+        _awards.AddRange(awards);
+        return Task.CompletedTask;
+    }
+}

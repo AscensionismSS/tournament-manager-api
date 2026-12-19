@@ -45,6 +45,7 @@ public static class DependencyInjection
         services.AddScoped<IMatchSeriesRepository, EfMatchSeriesRepository>();
         services.AddScoped<IPendingReplaySubmissionRepository, EfPendingReplaySubmissionRepository>();
         services.AddScoped<ISystemSecuritySettingsRepository, EfSystemSecuritySettingsRepository>();
+        services.AddScoped<ITournamentPlayerAwardRepository, EfTournamentPlayerAwardRepository>();
         services.AddSingleton<Tournaments.Application.Common.Interfaces.IDotaReplayParserService, Tournaments.Infrastructure.ReplayParsing.GoCliReplayParserService>();
 
         services.AddOptions<FileStorageOptions>()

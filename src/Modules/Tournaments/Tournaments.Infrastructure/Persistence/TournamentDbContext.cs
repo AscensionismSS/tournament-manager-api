@@ -12,6 +12,7 @@ public class TournamentDbContext : DbContext
     public DbSet<MatchGame> MatchGames => Set<MatchGame>();
     public DbSet<PendingReplaySubmission> PendingReplaySubmissions => Set<PendingReplaySubmission>();
     public DbSet<SystemSecuritySettings> SystemSecuritySettings => Set<SystemSecuritySettings>();
+    public DbSet<TournamentPlayerAward> TournamentPlayerAwards => Set<TournamentPlayerAward>();
 
     public TournamentDbContext(DbContextOptions<TournamentDbContext> options) : base(options)
     {

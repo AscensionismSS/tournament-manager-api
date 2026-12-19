@@ -28,6 +28,7 @@ public static class DependencyInjection
         services.AddScoped<Tournaments.Application.Features.Matches.UploadMatchReplay.IReplayRosterMatcherService, Tournaments.Application.Features.Matches.UploadMatchReplay.ReplayRosterMatcherService>();
         services.AddScoped<Tournaments.Application.Features.Players.Services.IPlayerParticipationResolver, Tournaments.Application.Features.Players.Services.PlayerParticipationResolver>();
         services.AddScoped<Tournaments.Application.Features.Players.Services.IPlayerStatsAggregator, Tournaments.Application.Features.Players.Services.PlayerStatsAggregator>();
+        services.AddScoped<Tournaments.Application.Features.Tournaments.Services.ITournamentAwardsGenerator, Tournaments.Application.Features.Tournaments.Services.TournamentAwardsGenerator>();
 
         return services;
     }

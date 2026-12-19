@@ -172,7 +172,7 @@ public sealed class PlayerParticipationResolver : IPlayerParticipationResolver
                SteamIdConverter.Matches(player.ExternalUserId, parsedSteamId);
     }
 
-    private static string ResolvePlacement(
+    internal static string ResolvePlacement(
         Tournament tournament,
         Guid teamId,
         IReadOnlyList<MatchSeries> tournamentSeries)

@@ -121,6 +121,7 @@ public class AppSecAuditVerificationTests
         builder.Services.AddScoped<IMatchSeriesRepository>(_ => matchRepo);
         builder.Services.AddScoped<IPendingReplaySubmissionRepository>(_ => new InMemoryPendingReplaySubmissionRepository());
         builder.Services.AddScoped<ISystemSecuritySettingsRepository>(_ => securityRepo);
+        builder.Services.AddScoped<ITournamentPlayerAwardRepository>(_ => new InMemoryTournamentPlayerAwardRepository());
         builder.Services.AddScoped<ITournamentRealtimeNotifier, NoOpTournamentRealtimeNotifier>();
         builder.Services.AddSingleton<TournamentWebhookStreamService>();
         builder.Services.AddSingleton<IBannerImageValidator, BannerImageValidator>();
