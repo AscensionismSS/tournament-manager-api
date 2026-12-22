@@ -83,60 +83,6 @@ public record PlayerTournamentOptionDto(
     string TournamentName
 );
 
-public record PlayerTitlesDto(
-    int TotalTitles,
-    int RunnerUpCount,
-    int Top3Count,
-    IReadOnlyList<PlayerTitleEntryDto> Titles,
-    IReadOnlyList<PlayerTournamentHistoryItemDto> TournamentsHistory,
-    IReadOnlyList<PlayerEditionAwardDto>? EditionAwards = null
-);
-
-public record PlayerEditionAwardDto(
-    Guid TournamentId,
-    string TournamentName,
-    string? BannerUrl,
-    Guid TeamId,
-    string TeamName,
-    string AwardCode,
-    string Category,
-    string Title,
-    string Description,
-    double Value,
-    string DisplayValue,
-    int HeroId,
-    string? HeroName,
-    Guid MatchSeriesId,
-    int GameNumber,
-    DateTime AwardedAtUtc
-);
-
-public record PlayerTitleEntryDto(
-    Guid TournamentId,
-    string TournamentName,
-    string? BannerUrl,
-    Guid TeamId,
-    string TeamName,
-    string RoleInTeam,
-    DateTime AwardedAtUtc
-);
-
-public record PlayerTournamentHistoryItemDto(
-    Guid TournamentId,
-    string TournamentName,
-    string? BannerUrl,
-    string Status,
-    Guid TeamId,
-    string TeamName,
-    string RoleInTeam,
-    string Placement,
-    int GamesPlayed,
-    int Wins,
-    int Losses,
-    double AvgKda,
-    DateTime CreatedAtUtc
-);
-
 public record PlayerMatchesPageDto(
     int Page,
     int PageSize,

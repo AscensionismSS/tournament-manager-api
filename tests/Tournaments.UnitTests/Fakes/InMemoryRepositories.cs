@@ -182,19 +182,6 @@ public class InMemoryTournamentPlayerAwardRepository : ITournamentPlayerAwardRep
         return Task.FromResult(result);
     }
 
-    public Task<IReadOnlyList<TournamentPlayerAward>> GetByPlayerAsync(
-        Guid playerId,
-        IReadOnlyCollection<string> candidateExternalIds,
-        CancellationToken ct = default)
-    {
-        var extIds = candidateExternalIds.ToHashSet(StringComparer.Ordinal);
-        IReadOnlyList<TournamentPlayerAward> result = _awards
-            .Where(a => a.DraftPlayerId == playerId || (a.ExternalUserId is not null && extIds.Contains(a.ExternalUserId)))
-            .OrderByDescending(a => a.AwardedAtUtc)
-            .ToList();
-        return Task.FromResult(result);
-    }
-
     public Task<bool> ExistsForTournamentAsync(Guid tournamentId, CancellationToken ct = default) =>
         Task.FromResult(_awards.Any(a => a.TournamentId == tournamentId));
 

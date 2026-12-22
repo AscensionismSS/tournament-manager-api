@@ -1,11 +1,5 @@
 namespace Identity.Contracts.Auth;
 
-public record ForgotPasswordRequestDto(string Email);
-
-public record ResetPasswordRequestDto(string Token, string NewPassword, string ConfirmPassword);
-
-public record ForgotLoginRequestDto(string Email);
-
 public record RecoveryActionResponseDto(string Message);
 
 public record RecoveredLoginDto(string Login, string Email);

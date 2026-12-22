@@ -1,5 +1,4 @@
 using System.Reflection;
-using Tournaments.Application.Features.Players.GetPlayerTitles;
 using Tournaments.Application.Features.Players.Services;
 using Tournaments.Application.Features.Tournaments.CompleteTournament;
 using Tournaments.Application.Features.Tournaments.GetTournamentAwards;
@@ -128,28 +127,6 @@ public class TournamentAwardsTests
         Assert.Equal("Puppey", mostWards.PlayerName);
         Assert.Equal("Team Three", mostWards.TeamName);
         Assert.Equal(21, mostWards.Value);
-
-        var titlesHandler = new GetPlayerTitlesHandler(
-            tournamentRepo,
-            draftRepo,
-            seriesRepo,
-            new PlayerParticipationResolver(),
-            awardRepo);
-
-        var miracleTitles = await titlesHandler.Handle(new GetPlayerTitlesQuery(Guid.NewGuid(), "76561198052079950"), CancellationToken.None);
-        Assert.Equal(1, miracleTitles.TotalTitles);
-        Assert.NotNull(miracleTitles.EditionAwards);
-        Assert.Equal(5, miracleTitles.EditionAwards!.Count); // HighestHeroDamage, HighestGpm, HighestKda, MostKills, HighestTowerDamage
-        Assert.All(miracleTitles.EditionAwards, a =>
-        {
-            Assert.Equal("Copa Tsuru #1", a.TournamentName);
-            Assert.Equal("Team Radiant", a.TeamName);
-        });
-
-        var dendiTitles = await titlesHandler.Handle(new GetPlayerTitlesQuery(Guid.NewGuid(), "76561198052079952"), CancellationToken.None);
-        Assert.Equal(1, dendiTitles.RunnerUpCount);
-        Assert.NotNull(dendiTitles.EditionAwards);
-        Assert.Empty(dendiTitles.EditionAwards!);
     }
 
     [Fact]

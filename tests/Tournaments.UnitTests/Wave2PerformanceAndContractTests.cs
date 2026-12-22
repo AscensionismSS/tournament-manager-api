@@ -11,7 +11,6 @@ using TournamentCreator.WebApi.Services;
 using Tournaments.Application;
 using Tournaments.Application.Features.Players.GetPlayerMatches;
 using Tournaments.Application.Features.Players.GetPlayerStats;
-using Tournaments.Application.Features.Players.GetPlayerTitles;
 using Tournaments.Application.Features.Players.Services;
 using Tournaments.Application.Features.Tournaments.GetTournamentById;
 using Tournaments.Contracts.Matches;
@@ -60,16 +59,12 @@ public class Wave2PerformanceAndContractTests
         var matches = await matchesHandler.Handle(new GetPlayerMatchesQuery(playerId, "76561198012345678"), CancellationToken.None);
         Assert.Equal(0, matches.TotalCount);
 
-        var titlesHandler = new GetPlayerTitlesHandler(tournamentRepo, draftRepo, matchRepo, resolver);
-        var titles = await titlesHandler.Handle(new GetPlayerTitlesQuery(playerId, "76561198012345678"), CancellationToken.None);
-        Assert.Single(titles.TournamentsHistory);
-
         Assert.Equal(0, tournamentRepo.GetAllCalls);
         Assert.Equal(0, draftRepo.GetAllCalls);
         Assert.Equal(0, matchRepo.GetAllCalls);
-        Assert.Equal(3, draftRepo.GetByPlayerCalls);
-        Assert.Equal(3, tournamentRepo.GetByIdsCalls);
-        Assert.Equal(3, matchRepo.GetByTournamentIdsCalls);
+        Assert.Equal(2, draftRepo.GetByPlayerCalls);
+        Assert.Equal(2, tournamentRepo.GetByIdsCalls);
+        Assert.Equal(2, matchRepo.GetByTournamentIdsCalls);
     }
 
     [Fact]
@@ -88,10 +83,8 @@ public class Wave2PerformanceAndContractTests
             .Handle(new GetPlayerStatsQuery(playerId, profile), CancellationToken.None);
         await new GetPlayerMatchesHandler(tournamentRepo, draftRepo, matchRepo, resolver)
             .Handle(new GetPlayerMatchesQuery(playerId, null), CancellationToken.None);
-        await new GetPlayerTitlesHandler(tournamentRepo, draftRepo, matchRepo, resolver)
-            .Handle(new GetPlayerTitlesQuery(playerId, null), CancellationToken.None);
 
-        Assert.Equal(3, draftRepo.GetByPlayerCalls);
+        Assert.Equal(2, draftRepo.GetByPlayerCalls);
         Assert.Equal(0, tournamentRepo.GetByIdsCalls);
         Assert.Equal(0, matchRepo.GetByTournamentIdsCalls);
     }

@@ -9,7 +9,6 @@ using Microsoft.AspNetCore.Mvc;
 using TournamentCreator.WebApi.Extensions;
 using Tournaments.Application.Features.Players.GetPlayerMatches;
 using Tournaments.Application.Features.Players.GetPlayerStats;
-using Tournaments.Application.Features.Players.GetPlayerTitles;
 using Tournaments.Contracts.Players;
 
 namespace TournamentCreator.WebApi.Controllers.v1;
@@ -56,32 +55,6 @@ public class PlayersController : ControllerBase
 
         var (playerId, profile) = resolved.Value;
         return Ok(await _sender.Send(new GetPlayerStatsQuery(playerId, profile, tournamentId), ct));
-    }
-
-    [HttpGet("me/titles")]
-    public async Task<ActionResult<PlayerTitlesDto>> GetMyTitles(CancellationToken ct)
-    {
-        var resolved = await ResolveSelfAsync(ct);
-        if (resolved is null)
-        {
-            return Unauthorized();
-        }
-
-        var (playerId, profile) = resolved.Value;
-        return Ok(await _sender.Send(new GetPlayerTitlesQuery(playerId, profile.SteamId), ct));
-    }
-
-    [HttpGet("{nick}/titles")]
-    public async Task<ActionResult<PlayerTitlesDto>> GetTitles(string nick, CancellationToken ct)
-    {
-        var resolved = await ResolveByNickAsync(nick, ct);
-        if (resolved is null)
-        {
-            return PlayerNotFound(nick);
-        }
-
-        var (playerId, profile) = resolved.Value;
-        return Ok(await _sender.Send(new GetPlayerTitlesQuery(playerId, profile.SteamId), ct));
     }
 
     [HttpGet("me/matches")]
@@ -154,9 +127,8 @@ public class PlayersController : ControllerBase
             return null;
         }
 
-        var trimmedNick = nick?.Trim();
-        if (string.IsNullOrWhiteSpace(trimmedNick)
-            || trimmedNick.Length is < 2 or > 100
+        var trimmedNick = nick.Trim();
+        if (trimmedNick.Length is < 2 or > 100
             || trimmedNick.Any(char.IsControl)
             || Guid.TryParse(trimmedNick, out _))
         {

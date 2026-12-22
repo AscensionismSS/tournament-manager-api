@@ -11,7 +11,6 @@ using TournamentCreator.WebApi.Hubs.v1;
 using Tournaments.Application.Features.Matches.GetMatchById;
 using Tournaments.Application.Features.Players.GetPlayerMatches;
 using Tournaments.Application.Features.Players.GetPlayerStats;
-using Tournaments.Application.Features.Players.GetPlayerTitles;
 using Tournaments.Application.Features.Players.Services;
 using Tournaments.Contracts.Players;
 using Tournaments.Domain.Entities;
@@ -135,15 +134,7 @@ public class PlayerStatsTests
         Assert.Equal(14, stats.PersonalRecords.MostKills.Assists);
         Assert.Equal(series.Id, stats.PersonalRecords.MostKills.MatchSeriesId);
 
-        // 2. Aba de Títulos
-        var titlesHandler = new GetPlayerTitlesHandler(tRepo, dRepo, mRepo, resolver);
-        var titles = await titlesHandler.Handle(new GetPlayerTitlesQuery(playerId, profile.SteamId), CancellationToken.None);
-        Assert.Equal(1, titles.TotalTitles);
-        Assert.Single(titles.Titles);
-        Assert.Equal("Copa Tsuru #1", titles.Titles[0].TournamentName);
-        Assert.Equal("Champion", titles.TournamentsHistory[0].Placement);
-
-        // 3. Histórico de Partidas: padrão esconde W.O. e Manual
+        // 2. Histórico de Partidas: padrão esconde W.O. e Manual
         var matchesHandler = new GetPlayerMatchesHandler(tRepo, dRepo, mRepo, resolver);
         var defaultMatches = await matchesHandler.Handle(new GetPlayerMatchesQuery(playerId, profile.SteamId), CancellationToken.None);
         Assert.Equal(1, defaultMatches.TotalCount);

@@ -23,24 +23,6 @@ public class EfTournamentPlayerAwardRepository : ITournamentPlayerAwardRepositor
             .ToListAsync(ct);
     }
 
-    public async Task<IReadOnlyList<TournamentPlayerAward>> GetByPlayerAsync(
-        Guid playerId,
-        IReadOnlyCollection<string> candidateExternalIds,
-        CancellationToken ct = default)
-    {
-        var extIds = candidateExternalIds
-            .Where(id => !string.IsNullOrWhiteSpace(id))
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-
-        return await _dbContext.TournamentPlayerAwards
-            .AsNoTracking()
-            .Where(a => a.DraftPlayerId == playerId
-                || (a.ExternalUserId != null && extIds.Contains(a.ExternalUserId)))
-            .OrderByDescending(a => a.AwardedAtUtc)
-            .ToListAsync(ct);
-    }
-
     public async Task<bool> ExistsForTournamentAsync(Guid tournamentId, CancellationToken ct = default)
     {
         return await _dbContext.TournamentPlayerAwards
